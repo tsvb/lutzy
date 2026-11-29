@@ -243,7 +243,7 @@ mutate "CubeLUT: 32-bit digest instead of 64" "$CL" \
 # equivalence rather than a gap.
 #
 # Why equivalent, established by inspection rather than assumed:
-#   - A `derived://` ID can never be in the library. `LUTLibrary.scanSync` only builds
+#   - A `derived://` ID can never be in the library. `LUTLibrary.scanFolder` only builds
 #     `CubeLUT(url:)`, whose ID is a filesystem path. Pinned by
 #     `LUTIDTests.testAScannedLibraryNeverProducesADerivedID`.
 #   - For a *saved* LUT both sides hold a value parsed from the same file, so the tables are

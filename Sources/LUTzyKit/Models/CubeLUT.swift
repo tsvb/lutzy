@@ -92,46 +92,12 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
         }
         self.name = cleaned
 
-        let content = try String(contentsOf: url, encoding: .utf8)
-        let lines = content.components(separatedBy: .newlines)
-
-        var lutSize = 0
-        var domainMin: SIMD3<Float> = .zero
-        var domainMax: SIMD3<Float> = .one
-        var rows: [(Float, Float, Float)] = []
-
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
-
-            if trimmed.hasPrefix("LUT_3D_SIZE") {
-                let parts = trimmed.split(separator: " ")
-                guard parts.count >= 2, let s = Int(parts[1]) else { continue }
-                lutSize = s
-            } else if trimmed.hasPrefix("DOMAIN_MIN") {
-                let parts = trimmed.split(separator: " ").compactMap { Float($0) }
-                if parts.count >= 3 { domainMin = SIMD3(parts[0], parts[1], parts[2]) }
-            } else if trimmed.hasPrefix("DOMAIN_MAX") {
-                let parts = trimmed.split(separator: " ").compactMap { Float($0) }
-                if parts.count >= 3 { domainMax = SIMD3(parts[0], parts[1], parts[2]) }
-            } else if !trimmed.hasPrefix("TITLE") {
-                let parts = trimmed.split(separator: " ")
-                if parts.count == 3,
-                   let r = Float(parts[0]),
-                   let g = Float(parts[1]),
-                   let b = Float(parts[2]) {
-                    rows.append((r, g, b))
-                }
-            }
-        }
-
-        guard lutSize > 0 else {
-            throw LUTError.invalidFormat("LUT_3D_SIZE not found")
-        }
+        // Bytes, not a `String`: see `CubeParser` for why, and for the grammar it keeps.
+        let parsed = try CubeParser.parse(try Data(contentsOf: url))
+        let lutSize = parsed.size
         let expected = lutSize * lutSize * lutSize
-        guard rows.count == expected else {
-            throw LUTError.invalidFormat("Expected \(expected) entries, got \(rows.count)")
-        }
+        var domainMin = parsed.domainMin
+        let domainMax = parsed.domainMax
 
         self.size = lutSize
 
@@ -148,10 +114,11 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
         var floats = [Float]()
         floats.reserveCapacity(expected * 4)
 
-        for row in rows {
-            let r = (row.0 - domainMin.x) / scale.x
-            let g = (row.1 - domainMin.y) / scale.y
-            let b = (row.2 - domainMin.z) / scale.z
+        let rgb = parsed.rgb
+        for row in 0..<expected {
+            let r = (rgb[row * 3] - domainMin.x) / scale.x
+            let g = (rgb[row * 3 + 1] - domainMin.y) / scale.y
+            let b = (rgb[row * 3 + 2] - domainMin.z) / scale.z
             floats.append(r)
             floats.append(g)
             floats.append(b)

@@ -52,6 +52,39 @@ final class LibraryScanTests: TempDirectoryTestCase {
         XCTAssertEqual(library.categories.first { $0.name == "Leica" }?.luts.count, 1)
     }
 
+    /// The scan parses files concurrently now. Every file must still arrive exactly once, in the
+    /// sorted order, whatever order they finished in.
+    func testAConcurrentScanParsesEveryFileOnceInOrder() async throws {
+        let library = LUTLibrary()
+        let names = (0..<40).map { String(format: "look%02d", $0) }
+        for name in names.shuffled() {
+            try Fixtures.writeCube(Fixtures.identityCubeText(size: 4), named: "\(name).cube", in: tempDirectory)
+        }
+
+        library.scan(tempDirectory)
+        try await waitForScan(library)
+
+        XCTAssertNil(library.scanError)
+        XCTAssertEqual(library.allLUTs.map(\.name), names)
+        XCTAssertEqual(Set(library.allLUTs.map(\.id)).count, 40, "no file parsed twice")
+    }
+
+    /// Two files can clean to the same display name — `Look.cube` and `Look_Rec709.cube` both read
+    /// "Look". Sorted by name alone their order depended on which finished parsing first, so the
+    /// sidebar, and ↑/↓, could reorder between scans. The path breaks the tie.
+    func testLUTsWithTheSameDisplayNameKeepAStableOrder() async throws {
+        try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "Look_Rec709.cube", in: tempDirectory)
+        try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "Look.cube", in: tempDirectory)
+
+        for _ in 0..<5 {
+            let library = LUTLibrary()
+            library.scan(tempDirectory)
+            try await waitForScan(library)
+            XCTAssertEqual(library.allLUTs.map(\.name), ["Look", "Look"])
+            XCTAssertEqual(library.allLUTs.map(\.url.lastPathComponent), ["Look.cube", "Look_Rec709.cube"])
+        }
+    }
+
     func testScanSkipsUnparseableFilesButKeepsTheRest() async throws {
         let library = LUTLibrary()
         try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "good.cube", in: tempDirectory)
