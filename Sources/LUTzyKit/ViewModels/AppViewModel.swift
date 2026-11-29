@@ -746,7 +746,26 @@ final class AppViewModel {
 
     // MARK: - Preview
 
-    private let maxPreview = CGSize(width: 1600, height: 1200)
+    /// The box previews render into: the canvas in device pixels, bucketed — see `PreviewViewport`.
+    ///
+    /// Every on-screen render reads it — both panels and the histogram — so they stay on one
+    /// developed-source memo entry. Ignored by observation: the view writes it from layout, and a
+    /// view that re-rendered because of its own measurement would be a loop waiting to happen.
+    @ObservationIgnored private(set) var maxPreview = PreviewViewport.initialBox
+
+    /// Report the canvas the previews are drawn into. Called by `PreviewView` on layout, on window
+    /// resize, on a display change and when the side-by-side panel count changes.
+    ///
+    /// Re-renders both panels when the box changes, through the same coalescing loops as an edit,
+    /// so a live window resize costs as many renders as the engine can finish, not one per frame.
+    func setPreviewViewport(_ viewport: PreviewViewport) {
+        let box = PreviewViewport.box(for: viewport.pixelSize, replacing: maxPreview)
+        guard box != maxPreview else { return }
+        maxPreview = box
+        guard imageSource != nil else { return }
+        scheduleOriginalPreview()
+        schedulePreview()
+    }
 
     /// What the main preview panel should currently show, as a render request.
     ///

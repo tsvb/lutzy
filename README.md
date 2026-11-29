@@ -99,7 +99,7 @@ Deployment target and SDK are different things. The compiler rejects API newer t
 
 Everything of substance is in `Sources/LUTzyKit`. `Sources/LUTzy` is `@main` plus an AppDelegate that forces `.regular` activation, because a bare executable otherwise starts as a background process with no Dock icon. Only `ContentView` and `LUTzyCommands` are public, so the kit can be `@testable import`ed.
 
-The look is an `EditDocument` (develop + adjustments + LUT). Preview, histogram, and both export paths render that document through the same `RenderEngine` pipeline — one instance for the screen and a second for exports, so an export never queues in front of a preview frame. Preview vs export differs only by scale: 1600×1200 vs full. `WorkingSpace` (sRGB) is used for both cube interpolation and encoding. Non-RAW files go through `ImageDecoder.orientedLoadOptions` because `CIImage(contentsOf:)` ignores EXIF orientation and `CIRAWFilter` doesn't.
+The look is an `EditDocument` (develop + adjustments + LUT). Preview, histogram, and both export paths render that document through the same `RenderEngine` pipeline — one instance for the screen and a second for exports, so an export never queues in front of a preview frame. Preview vs export differs only by scale: the preview window's size in device pixels (bucketed, capped at 4096 px a side; `PreviewViewport`) vs full. `WorkingSpace` (sRGB) is used for both cube interpolation and encoding. Non-RAW files go through `ImageDecoder.orientedLoadOptions` because `CIImage(contentsOf:)` ignores EXIF orientation and `CIRAWFilter` doesn't.
 
 Swift 6 language mode on every target. No `@unchecked Sendable`, `nonisolated(unsafe)`, or `@preconcurrency`.
 

@@ -147,8 +147,9 @@ one of two scales. The app runs two instances — `shared` for the screen, `expo
 export never holds the actor a preview frame is waiting on.
 
 Preview downscales **early**: `CIRAWFilter.scaleFactor` before `outputImage` for RAW, a Lanczos step
-right after load for standard images. Adjustment and LUT nodes then operate on ~1600×1200 px rather
-than full extent.
+right after load for standard images. Adjustment and LUT nodes then operate on the preview box rather
+than full extent — originally a fixed 1600×1200, now the canvas in device pixels, bucketed to 256 px and
+capped at 4096 a side (`PreviewViewport`).
 
 ---
 
