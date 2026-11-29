@@ -218,7 +218,7 @@ mutate "LUTLibrary: never fire onScanned" "$LL" \
   's/            self\.onScanned\?\(\)\n//' \
   "AppViewModelTests"
 mutate "AppViewModel: do not wire onScanned to the engine" "$VM" \
-  's/            Task \{ await engine\.invalidateLUTCache\(\) \}//' \
+  's/                for engine in engines \{ await engine\.invalidateLUTCache\(\) \}//' \
   "AppViewModelTests"
 mutate "RenderEngine: invalidateLUTCache does nothing" "$RE" \
   's/        lutCache\.removeAll\(\)\n//' \
