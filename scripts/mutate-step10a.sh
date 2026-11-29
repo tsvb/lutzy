@@ -292,6 +292,24 @@ mutate "RenderEngine: a cancelled histogram request is tallied anyway" "$RE" \
   's/        guard !Task\.isCancelled else \{ return nil \}\n        guard maxDimension > 0/        guard maxDimension > 0/' \
   "RenderEngineTests"
 
+echo "=== the preview keeps its RAW filter; exports get their own engine ==="
+mutate "RAWDevelopSettings: a Reset reuses the filter instead of rebuilding" "$RD" \
+  's/(for field in Self\.numericFields where self\[keyPath: field\] == nil && previous\[keyPath: field\] != nil \{\n            )return false/${1}continue/' \
+  "RAWDevelopSettingsTests"
+mutate "RAWDevelopSettings: a toggle field drops out of the reuse check" "$RD" \
+  's/\[\\\.lensCorrectionEnabled, \\\.gamutMappingEnabled, \\\.highlightRecoveryEnabled\]/[\\.lensCorrectionEnabled, \\.gamutMappingEnabled]/' \
+  "RAWDevelopSettingsTests"
+# Observable only through a real decoder: SKIPPED on CI, which has no DNG.
+mutate "RenderEngine: the preview never reuses its RAW filter" "$RE" \
+  's/           rawDevelop\.canBeApplied\(over: entry\.applied\) \{/           rawDevelop.canBeApplied(over: entry.applied), false {/' \
+  "RenderEngineTests"
+mutate "AppViewModel: exports share the preview engine again" "$VM" \
+  's/        self\.export = ExportCoordinator\(engine: exportEngine \?\? engine\)/        self.export = ExportCoordinator(engine: engine)/' \
+  "ExportCutoverTests"
+mutate "AppViewModel: a library scan flushes only the preview engine" "$VM" \
+  's/let engines = \[self\.engine, self\.exportEngine\]/let engines = [self.engine]/' \
+  "ExportCutoverTests"
+
 echo "=== the histogram belongs to the Info tab ==="
 mutate "AppViewModel: tally a histogram for the Develop tab too" "$VM" \
   's/        guard isInspectorPresented, inspectorTab == \.info else \{ return \}/        guard isInspectorPresented else { return }/' \

@@ -90,6 +90,48 @@ struct RAWDevelopSettings: Codable, Sendable, Equatable {
     /// True when nothing here would be pushed onto a `CIRAWFilter`.
     var isNeutral: Bool { self == .neutral }
 
+    // MARK: - Reconfiguring a filter in place
+
+    /// Whether a `CIRAWFilter` already configured with `previous` can be configured with `self` by
+    /// `apply(to:)` alone, rather than rebuilt from the file.
+    ///
+    /// `apply(to:)` writes only the fields that are set, and `nil` means "the decoder's own default".
+    /// So applying over a filter that `previous` configured is exact as long as **no field goes from
+    /// set back to `nil`**: every field `self` sets is overwritten, and every field neither sets is
+    /// still at its default. A field that *was* set and now is not — a Reset — would keep the old
+    /// value, and there is no way to write "the default" back, because several defaults vary per
+    /// image and are only known to a fresh filter. That case returns `false`, and the caller
+    /// rebuilds.
+    func canBeApplied(over previous: RAWDevelopSettings) -> Bool {
+        for field in Self.numericFields where self[keyPath: field] == nil && previous[keyPath: field] != nil {
+            return false
+        }
+        for field in Self.toggleFields where self[keyPath: field] == nil && previous[keyPath: field] != nil {
+            return false
+        }
+        return true
+    }
+
+    /// Every stored property, as key paths, for `canBeApplied(over:)`.
+    ///
+    /// Listed by hand so the compiler checks every name. A property added to the type and not here
+    /// would let a Reset of it be silently skipped on a reused filter, so
+    /// `RAWDevelopSettingsTests.testTheFieldListCoversEveryStoredProperty` counts this against a
+    /// `Mirror` of the type.
+    static var numericFields: [KeyPath<RAWDevelopSettings, Double?>] {
+        [
+            \.exposure, \.baselineExposure, \.shadowBias, \.boostAmount, \.boostShadowAmount,
+            \.neutralTemperature, \.neutralTint,
+            \.sharpnessAmount, \.contrastAmount, \.detailAmount, \.moireReductionAmount,
+            \.localToneMapAmount, \.luminanceNoiseReductionAmount, \.colorNoiseReductionAmount,
+            \.extendedDynamicRangeAmount,
+        ]
+    }
+
+    static var toggleFields: [KeyPath<RAWDevelopSettings, Bool?>] {
+        [\.lensCorrectionEnabled, \.gamutMappingEnabled, \.highlightRecoveryEnabled]
+    }
+
     // MARK: - Application
 
     /// Push these settings onto a freshly-built `CIRAWFilter`, **before** reading `outputImage`.

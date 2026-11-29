@@ -73,6 +73,14 @@ flight, so the preview tracks the pointer as fast as the engine can draw. The fu
 `RenderEngine.makeCGImage` and `histogram` also check for cancellation on entry now; before, a request
 cancelled while queued behind another still rendered in full, once per LUT on a held ↓.
 
+**Two follow-ups to the same responsiveness work** (11/2026). Export now runs on its own
+`RenderEngine` instance (`RenderEngine.export`), so a batch export no longer holds the actor every
+preview frame waits on. And the preview keeps its `CIRAWFilter` between renders: a develop change
+reconfigures it instead of re-opening the file, unless a field was reset, which still rebuilds
+(`RAWDevelopSettings.canBeApplied(over:)`). Whether the reused filter is pixel-identical to a fresh
+one is checked only where a DNG exists — `RenderEngineTests.testADevelopDragReusesThePreviewFilterAndMatchesAFreshOne`
+skips on CI.
+
 ### B3 — Launch blocked on disk I/O · Medium · [fixed]
 
 `LUTLibrary.scan` parsed every `.cube` synchronously on the main actor — a 33³ LUT is ~36k lines of text

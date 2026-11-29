@@ -142,7 +142,9 @@ enum WorkingSpace: String, Codable, Sendable { case sRGB, displayP3; static let 
 
 `RenderPipeline.buildImage(source:document:lut:scale:space:) -> CIImage?` folds those into a single
 lazy graph — source → RAW develop → ordered nodes → LUT-with-intensity — rasterizing **nothing**
-in between. `actor RenderEngine` owns the only `CIContext` and evaluates it at one of two scales.
+in between. `actor RenderEngine` is the only type that owns a `CIContext`, and evaluates the graph at
+one of two scales. The app runs two instances — `shared` for the screen, `export` for files — so an
+export never holds the actor a preview frame is waiting on.
 
 Preview downscales **early**: `CIRAWFilter.scaleFactor` before `outputImage` for RAW, a Lanczos step
 right after load for standard images. Adjustment and LUT nodes then operate on ~1600×1200 px rather

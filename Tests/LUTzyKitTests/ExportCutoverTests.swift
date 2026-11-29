@@ -416,3 +416,72 @@ final class ExportCutoverTests: TempDirectoryTestCase {
                           "an adjustment must move the histogram the user is looking at")
     }
 }
+
+// MARK: - Exports run on their own engine
+
+extension ExportCutoverTests {
+
+    /// Poll an actor-backed condition. `waitUntil` above takes a synchronous one.
+    private func awaitCondition(
+        _ description: String, timeout: TimeInterval = 10, _ condition: () async -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while await !condition() {
+            if Date() > deadline { return XCTFail("timed out waiting for \(description)") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// **Exports must not share the preview's actor.** An actor runs one call at a time, so while
+    /// both went through one engine a full-resolution encode held it for its whole duration and
+    /// every preview frame queued behind it — Export All froze the sliders for the length of the
+    /// batch. The app now hands `ExportCoordinator` its own engine; this pins that every encode,
+    /// single and batch, lands there and nothing on screen does.
+    func testExportsRunOnTheExportEngineAndPreviewsDoNot() async throws {
+        let screen = FakeRenderEngine()
+        let files = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: screen, exportEngine: files)
+
+        viewModel.openImage(url: try makeImageFile())
+        try await waitUntil("the image to load") { viewModel.exportRequest != nil }
+        try await awaitCondition("the opening preview") { await !screen.previewRequests.isEmpty }
+        let request = try XCTUnwrap(viewModel.exportRequest)
+
+        viewModel.export.performExport(
+            source: request.source, document: request.document, lut: request.lut,
+            to: tempDirectory.appendingPathComponent("single.jpg")
+        )
+        try await awaitCondition("the single export") { await files.encodeRequests.count == 1 }
+        try await waitUntil("the single export to finish") { !viewModel.isExporting }
+
+        let item = ExportCoordinator.BatchItem(url: try makeImageFile(named: "batch.png"), data: nil, name: "batch")
+        _ = await viewModel.export.performBatchExport(
+            [item], document: request.document, lut: request.lut, to: try destinationFolder()
+        )
+
+        let exported = await files.encodeRequests.count
+        let encodedOnScreenEngine = await screen.encodeRequests.count
+        let previewsOnExportEngine = await files.previewRequests.count
+        XCTAssertEqual(exported, 2, "the single and the batch export both belong on the export engine")
+        XCTAssertEqual(encodedOnScreenEngine, 0, "an export reached the engine the preview waits on")
+        XCTAssertEqual(previewsOnExportEngine, 0, "a preview render reached the export engine")
+    }
+
+    /// Each engine keeps its own cube-filter cache, so a library rescan must flush **both**. A stale
+    /// export-side cache is the worse half: the preview shows the replaced `.cube` while the file is
+    /// written with the old one — the Step 9 bug, one engine over.
+    func testALibraryScanFlushesBothEnginesLUTCaches() async throws {
+        let screen = FakeRenderEngine()
+        let files = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: screen, exportEngine: files)
+        try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "A.cube", in: tempDirectory)
+
+        let screenBefore = await screen.invalidateCount
+        let filesBefore = await files.invalidateCount
+        viewModel.library.setFolder(tempDirectory)
+        try await waitUntil("the scan") { !viewModel.library.isScanning }
+
+        try await awaitCondition("the preview engine's flush") { await screen.invalidateCount > screenBefore }
+        try await awaitCondition("the export engine's flush") { await files.invalidateCount > filesBefore }
+    }
+}

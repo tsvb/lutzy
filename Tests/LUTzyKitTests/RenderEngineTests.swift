@@ -78,6 +78,67 @@ final class RenderEngineTests: TempDirectoryTestCase {
         XCTAssertNotNil(tally, "the uncancelled histogram must still tally")
     }
 
+    // MARK: - The preview's RAW filter is reconfigured, not rebuilt
+
+    /// **A develop drag reuses the preview's `CIRAWFilter`, and a reused filter renders what a fresh
+    /// one would.** Before this, every develop tick missed the developed-source memo and built a new
+    /// filter from the file. The engine now reconfigures the one it holds — which is only worth
+    /// anything if the pixels cannot tell, so every step is compared against a fresh engine.
+    ///
+    /// The sequence is chosen to stress the two things reuse could get wrong: white balance, whose
+    /// temperature and tint are coupled inside the decoder, set one at a time; and a Reset, which
+    /// clears fields a reused filter could not restore and so must rebuild.
+    ///
+    /// Skips on CI, which has no DNG — read a green CI run as saying nothing about this test.
+    func testADevelopDragReusesThePreviewFilterAndMatchesAFreshOne() async throws {
+        guard let rawURL = Fixtures.localRAWURL else {
+            throw XCTSkip("no local RAW; see Fixtures.localRAWURL")
+        }
+        let raw = ImageSource(url: rawURL, nativeExtent: .zero)
+        let scale = RenderScale.preview(maxSize: CGSize(width: 800, height: 600))
+
+        var exposureOnly = RAWDevelopSettings()
+        exposureOnly.exposure = 0.3
+        var withTemperature = exposureOnly
+        withTemperature.neutralTemperature = 5200
+        var withTint = withTemperature
+        withTint.exposure = 0.6
+        withTint.neutralTint = 12
+        var whiteBalanceReset = withTint
+        whiteBalanceReset.neutralTemperature = nil
+        whiteBalanceReset.neutralTint = nil
+
+        let steps: [(String, RAWDevelopSettings)] = [
+            ("neutral", .neutral),
+            ("exposure", exposureOnly),
+            ("+ temperature", withTemperature),
+            ("+ tint, exposure moved", withTint),
+            ("white balance reset", whiteBalanceReset),
+        ]
+
+        let reusing = RenderEngine()
+        for (label, settings) in steps {
+            let document = EditDocument(rawDevelop: settings)
+            let reused = await reusing.makeCGImage(
+                source: raw, document: document, lut: nil, scale: scale, space: .current
+            )
+            let fresh = await RenderEngine().makeCGImage(
+                source: raw, document: document, lut: nil, scale: scale, space: .current
+            )
+            assertPixelsEqual(
+                try Pixels.bytes(of: try XCTUnwrap(reused, label)),
+                try Pixels.bytes(of: try XCTUnwrap(fresh, label)),
+                "\(label): a reconfigured filter must render what a fresh one does"
+            )
+        }
+
+        // Neutral builds; the three that only set or change fields reuse; the Reset rebuilds.
+        let built = await reusing.rawFiltersBuilt
+        let reuses = await reusing.rawFilterReuses
+        XCTAssertEqual(built, 2, "one build on open, one for the Reset")
+        XCTAssertEqual(reuses, 3, "every step that only set or changed fields should have reused")
+    }
+
     // MARK: - Parity
 
     /// The whole point of Phase 2, asserted directly: the same document rendered for display and

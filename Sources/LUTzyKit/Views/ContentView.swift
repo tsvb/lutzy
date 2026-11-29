@@ -7,7 +7,9 @@ import AppKit
 /// One of two entry points LUTzyKit exposes to the executable (the other is
 /// `LUTzyCommands`); everything else in the module stays internal.
 public struct ContentView: View {
-    @State private var viewModel = AppViewModel()
+    /// Two engines: one for the screen and one for files, so an export never queues in front of a
+    /// preview frame. See `RenderEngine.export`.
+    @State private var viewModel = AppViewModel(engine: RenderEngine.shared, exportEngine: RenderEngine.export)
     @State private var photosSelection: [PhotosPickerItem] = []
 
     /// The canvas is the window's resting focus. `.onKeyPress` (in `mainContent`) only fires while

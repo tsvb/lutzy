@@ -135,6 +135,65 @@ final class PreviewCostBenchmark: XCTestCase {
                      viaEngine / old, oneOffDecode))
     }
 
+    /// **A develop drag: rebuilding the RAW filter per tick versus reconfiguring the one held.**
+    ///
+    /// Every develop tick misses the developed-source memo, so before the engine kept its
+    /// `CIRAWFilter` each tick built a new one from the file. The first arm reproduces that through
+    /// the bare pipeline; the second is the shipping engine, which reuses the filter (and is checked
+    /// against a fresh one for pixel equality in `RenderEngineTests`). Exposure is randomized per
+    /// tick so neither arm can hit a memo.
+    ///
+    /// Not an assertion — whether reuse pays off is a property of the decoder, and this is how to
+    /// find out. `LUTZY_BENCH=1 swift test --filter PreviewCostBenchmark`.
+    func testMeasureDevelopDragCost() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["LUTZY_BENCH"] != nil,
+            "set LUTZY_BENCH=1 to run the develop-drag measurement"
+        )
+        guard let rawURL = Fixtures.localRAWURL else {
+            throw XCTSkip("no local RAW; see Fixtures.localRAWURL")
+        }
+
+        let context = CIContext(mtlDevice: MTLCreateSystemDefaultDevice()!)
+        let source = ImageSource(url: rawURL, nativeExtent: .zero)
+        let scale = RenderScale.preview(maxSize: Self.previewBox)
+        let iterations = 10
+
+        print("\n=== per-tick develop-drag cost, \(rawURL.lastPathComponent) ===")
+
+        func randomExposure() -> RAWDevelopSettings {
+            var settings = RAWDevelopSettings()
+            settings.exposure = Double.random(in: -1...1)
+            return settings
+        }
+
+        // Warm up, then time: a fresh filter per tick, as the engine did before it kept one.
+        func rebuildOnce() {
+            guard let image = RenderPipeline.developedSource(
+                source, rawDevelop: randomExposure(), scale: scale
+            ) else { return }
+            _ = context.createCGImage(image, from: image.extent.integral,
+                                      format: .RGBA8, colorSpace: WorkingSpace.current.cgColorSpace)
+        }
+        rebuildOnce()
+        let start = Date()
+        for _ in 0..<iterations { rebuildOnce() }
+        let rebuild = Date().timeIntervalSince(start) / Double(iterations) * 1000
+        print(String(format: "  %-46@ %7.1f ms/render", "old: new CIRAWFilter per tick" as NSString, rebuild))
+
+        let engine = RenderEngine()
+        let reuse = timeAsync("new: RenderEngine reconfigures its filter", iterations) {
+            var settings = RAWDevelopSettings()
+            settings.exposure = Double.random(in: -1...1)
+            _ = await engine.makeCGImage(
+                source: source, document: EditDocument(rawDevelop: settings), lut: nil,
+                scale: scale, space: .current
+            )
+        }
+
+        print(String(format: "\n  reuse vs rebuild:  %.2fx\n", reuse / rebuild))
+    }
+
     /// The same question for a standard image. `CIImage(contentsOf:)` is lazy, so the *construction*
     /// is cheap — but the decode still happens at render time, and doing it per render rather than
     /// once could regress just as badly. Assuming otherwise would be exactly the kind of guess this
