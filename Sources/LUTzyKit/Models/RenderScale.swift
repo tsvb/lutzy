@@ -25,13 +25,16 @@ enum RenderScale: Sendable, Equatable {
     /// The develop stage depends on `factor` alone, never on `rect`; see `developmentKey`. That is
     /// what makes panning cheap: every pan at one zoom shares one developed image.
     case region(factor: CGFloat, rect: CGRect)
+    /// An export resized so its longest side is at most `longEdge` pixels — never upscaled. Like
+    /// `full`, rendered once and not memoized: it is a file, not something on screen.
+    case fitting(longEdge: CGFloat)
 
     /// This scale with the part the develop stage cannot see removed — the visible rectangle of a
     /// region. What the engine keys its developed-source memo and its RAW filter on, so a pan never
     /// re-develops.
     var developmentKey: RenderScale {
         switch self {
-        case .preview, .full:
+        case .preview, .full, .fitting:
             return self
         case .region(let factor, _):
             return .region(factor: factor, rect: .zero)
@@ -50,7 +53,7 @@ enum RenderScale: Sendable, Equatable {
     var isOnScreen: Bool {
         switch self {
         case .preview, .region: return true
-        case .full: return false
+        case .full, .fitting: return false
         }
     }
 
@@ -73,6 +76,10 @@ enum RenderScale: Sendable, Equatable {
         case .region(let factor, _):
             guard factor.isFinite, factor > 0 else { return 1.0 }
             return min(factor, 1.0)
+        case .fitting(let longEdge):
+            let longest = max(nativeExtent.width, nativeExtent.height)
+            guard longest > 0, longest.isFinite, longEdge > 0, longEdge.isFinite else { return 1.0 }
+            return min(longEdge / longest, 1.0)
         }
     }
 }

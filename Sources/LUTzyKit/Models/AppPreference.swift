@@ -19,6 +19,10 @@ enum AppPreference {
     static let showSourceBrowserOnRestore = "lutzy.showSourceBrowserOnRestore"
     /// `ExportFormat.rawValue` to start with. Default JPEG.
     static let defaultExportFormat = "lutzy.defaultExportFormat"
+    /// `ExportOptions.jpegQuality`, a `Double` in 0.5…1.
+    static let exportJPEGQuality = "lutzy.exportJPEGQuality"
+    /// `ExportOptions.maxLongEdge` in pixels; 0 or absent means full resolution.
+    static let exportMaxLongEdge = "lutzy.exportMaxLongEdge"
     /// Whether the launch-time release check runs. Default `true`. Read live by `UpdateCoordinator`.
     static let automaticUpdateChecks = "lutzy.automaticUpdateChecks"
     /// `Date` of the last completed release check, automatic or manual.

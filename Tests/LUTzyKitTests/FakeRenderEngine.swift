@@ -68,6 +68,8 @@ actor FakeRenderEngine: RenderEngining {
         /// The `ImageSource` the call named. Recorded so a test can tell *which* image was asked
         /// for — a batch export issues one request per file and they differ only here.
         var source: ImageSource?
+        /// The encoder quality an export asked for; `nil` for renders that have none.
+        var quality: CGFloat? = nil
     }
 
     /// Swap in a failure to exercise the caller's error path.
@@ -108,7 +110,7 @@ actor FakeRenderEngine: RenderEngining {
     ) throws -> Data {
         encodeRequests.append(Request(
             document: document, lutID: lut?.lutID, scale: scale, space: space, format: format,
-            source: source
+            source: source, quality: quality
         ))
         if shouldFailEncode { throw ImageError.exportFailed }
         return Data("fake-\(format.rawValue)".utf8)
