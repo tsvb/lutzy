@@ -24,8 +24,8 @@ final class PreviewViewportTests: TempDirectoryTestCase {
 
     /// Garbage in — no scale yet, a negative size mid-animation — must not produce a garbage box.
     func testANonsenseMeasurementIsSanitized() {
-        let odd = PreviewViewport(canvas: CGSize(width: -5, height: .infinity), displayScale: 0, panels: 0)
-        XCTAssertEqual(odd.pixelSize, .zero)
+        let odd = PreviewViewport(canvas: CGSize(width: -5, height: CGFloat.infinity), displayScale: 0, panels: 0)
+        XCTAssertEqual(odd.pixelSize, CGSize.zero)
         XCTAssertEqual(PreviewViewport.box(for: odd.pixelSize, replacing: initial), initial,
                        "a canvas with no area keeps the box in use")
     }
