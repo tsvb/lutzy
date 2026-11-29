@@ -161,12 +161,28 @@ actor RenderEngine: RenderEngining {
         // silently produced nothing would be worse than one that finished late.
         guard !Task.isCancelled else { return nil }
         guard let image = buildImage(source, document, lut, scale, space) else { return nil }
-        let rect = image.extent.integral
+        let rect = Self.rasterRect(of: image.extent, crop: scale.cropRect)
         guard rect.isRasterizable else { return nil }
 
         // The colour space is passed explicitly — this is the output-encoding half of the seam, and
         // omitting it is exactly the latent preview/export mismatch Step 1 closed.
         return context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: space.cgColorSpace)
+    }
+
+    /// The pixel rectangle to rasterize: the whole extent, or — for a zoomed region — the part a
+    /// normalized, **top-left-origin** crop covers, converted to Core Image's bottom-left space.
+    ///
+    /// Core Image evaluates lazily, so rasterizing a crop costs the crop's pixels, not the
+    /// developed image's: a 100% view of a 60 MP file renders roughly what is on screen.
+    static func rasterRect(of extent: CGRect, crop: CGRect?) -> CGRect {
+        guard let crop else { return extent.integral }
+        let rect = CGRect(
+            x: extent.minX + crop.minX * extent.width,
+            y: extent.minY + (1 - crop.maxY) * extent.height,
+            width: crop.width * extent.width,
+            height: crop.height * extent.height
+        )
+        return rect.intersection(extent).integral
     }
 
     func encode(
@@ -352,6 +368,10 @@ actor RenderEngine: RenderEngining {
     private var developedKey: DevelopedKey?
     private var developedImage: CIImage?
 
+    /// How many times the on-screen developed source was rebuilt rather than reused. Internal for
+    /// the tests that pin that a pan — a new visible rectangle at the same zoom — reuses it.
+    private(set) var developedSourcesBuilt = 0
+
     /// The source stage, memoized for **preview** renders.
     ///
     /// This exists for one measured reason. Core Image caches decoded intermediates against the
@@ -377,9 +397,12 @@ actor RenderEngine: RenderEngining {
         _ rawDevelop: RAWDevelopSettings,
         _ scale: RenderScale
     ) -> CIImage? {
-        guard case .preview = scale else {
+        guard scale.isOnScreen else {
             return RenderPipeline.developedSource(source, rawDevelop: rawDevelop, scale: scale)
         }
+        // Keyed on the development scale: a zoomed region's visible rectangle is applied after this
+        // stage, so every pan at one zoom shares the entry.
+        let scale = scale.developmentKey
         let key = DevelopedKey(source: source, rawDevelop: rawDevelop, scale: scale)
         if key == developedKey, let developedImage { return developedImage }
 
@@ -392,6 +415,7 @@ actor RenderEngine: RenderEngining {
         }
         guard let image = developed else { return nil }
 
+        developedSourcesBuilt += 1
         developedKey = key
         developedImage = image
         return image

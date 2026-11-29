@@ -15,6 +15,17 @@ struct PreviewView: View {
         viewModel.isSideBySide && viewModel.isComparisonAvailable ? 2 : 1
     }
 
+    /// A drag's translation already applied as a pan, so each change applies only the new part.
+    @State private var appliedDrag: CGSize = .zero
+    /// The magnification a pinch started from; the gesture reports a ratio to it.
+    @State private var pinchBase: CGFloat?
+
+    /// One panel's size in points. Gestures are reported to the view model as fractions of it, so
+    /// the view model never needs to know about points.
+    private var panelSize: CGSize {
+        CGSize(width: canvasSize.width / CGFloat(panelCount), height: canvasSize.height)
+    }
+
     private let bgColor = Color(nsColor: NSColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1))
 
     var body: some View {
@@ -42,6 +53,15 @@ struct PreviewView: View {
                     .padding(4)
             }
         }
+        .contentShape(Rectangle())
+        // Double-click: fit ↔ 100% on the spot clicked, in either panel.
+        .onTapGesture(count: 2, coordinateSpace: .local) { location in
+            guard viewModel.sourceImage != nil else { return }
+            viewModel.toggleZoom(atCanvasFraction: canvasFraction(of: location))
+        }
+        // Drag to pan, only while zoomed; a fitted image has nowhere to go.
+        .gesture(panGesture, including: viewModel.isZoomed ? .all : .subviews)
+        .simultaneousGesture(pinchGesture)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
         // `initial: true` so the first layout reports in; after that, a resize, a move to a display
         // with a different scale, or a change of panel count each do.
@@ -56,6 +76,81 @@ struct PreviewView: View {
         .onDrop(of: ImageDrop.acceptedTypes, delegate: ImageDropDelegate(viewModel: viewModel, isTargeted: $isDropTargeted))
     }
 
+    // MARK: - Gestures
+
+    /// Where `location` falls on its panel, 0…1 per axis from the top-left. In the comparison view
+    /// either panel maps to the same image point, since both show the same region.
+    private func canvasFraction(of location: CGPoint) -> CGPoint {
+        let panel = panelSize
+        guard panel.width > 0, panel.height > 0 else { return CGPoint(x: 0.5, y: 0.5) }
+        let x = location.x.truncatingRemainder(dividingBy: panel.width)
+        return CGPoint(x: x / panel.width, y: location.y / panel.height)
+    }
+
+    private var panGesture: some Gesture {
+        DragGesture(minimumDistance: 2)
+            .onChanged { value in
+                let panel = panelSize
+                guard panel.width > 0, panel.height > 0 else { return }
+                let step = CGSize(width: value.translation.width - appliedDrag.width,
+                                  height: value.translation.height - appliedDrag.height)
+                appliedDrag = value.translation
+                viewModel.panPreview(byCanvasFraction: CGSize(width: step.width / panel.width,
+                                                              height: step.height / panel.height))
+            }
+            .onEnded { _ in appliedDrag = .zero }
+    }
+
+    private var pinchGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                guard viewModel.sourceImage != nil else { return }
+                let base = pinchBase ?? viewModel.displayedMagnification
+                pinchBase = base
+                viewModel.setZoomMagnification(base * value.magnification)
+            }
+            .onEnded { _ in pinchBase = nil }
+    }
+
+    // MARK: - Zoomed frames
+
+    /// A rendered frame, placed where its pixels belong in the current viewport — see
+    /// `PreviewZoom.placement`. While a pan or zoom is rendering, the previous frame moves with the
+    /// pointer instead of the image freezing and then jumping.
+    private func zoomedImage(_ image: NSImage?, covering rect: CGRect) -> some View {
+        GeometryReader { geo in
+            if let image {
+                let frame = PreviewZoom.placement(of: rect, in: viewModel.zoomViewport, size: geo.size)
+                Image(nsImage: image)
+                    .resizable()
+                    // Past 200%, show pixels as pixels: that is what someone zoomed that far is
+                    // inspecting, and smoothing them would hide it.
+                    .interpolation(viewModel.displayedMagnification >= 2 ? .none : .high)
+                    .frame(width: frame.width, height: frame.height)
+                    .position(x: frame.midX, y: frame.midY)
+            }
+        }
+        .clipped()
+    }
+
+    /// The zoom level, bottom-left while zoomed. Clicking it returns to fit.
+    private var zoomBadge: some View {
+        VStack {
+            Spacer()
+            HStack {
+                Button {
+                    viewModel.zoomToFit()
+                } label: {
+                    ComparisonBadge(text: "\(Int((viewModel.displayedMagnification * 100).rounded()))%")
+                }
+                .buttonStyle(.plain)
+                .help("Zoom to fit (⌘0)")
+                Spacer()
+            }
+        }
+        .padding(12)
+    }
+
     // MARK: - Side-by-side
 
     private var sideBySideView: some View {
@@ -64,6 +159,7 @@ struct PreviewView: View {
                 // Original
                 panelView(
                     image: viewModel.originalPreviewNSImage,
+                    rect: viewModel.originalPreviewImageRect,
                     label: "Original",
                     labelSide: .leading,
                     width: geo.size.width / 2
@@ -77,20 +173,27 @@ struct PreviewView: View {
                 // LUT applied
                 panelView(
                     image: viewModel.previewNSImage,
+                    rect: viewModel.previewImageRect,
                     label: viewModel.selectedLUT?.name ?? "Adjusted",
                     labelSide: .trailing,
                     width: geo.size.width / 2
                 )
             }
         }
-        .padding(8)
+        // No margin while zoomed: the zoom maths assumes each panel is half the measured canvas.
+        .padding(viewModel.isZoomed ? 0 : 8)
+        .overlay { if viewModel.isZoomed { zoomBadge } }
     }
 
-    private func panelView(image: NSImage?, label: String, labelSide: HorizontalAlignment, width: CGFloat) -> some View {
+    private func panelView(
+        image: NSImage?, rect: CGRect, label: String, labelSide: HorizontalAlignment, width: CGFloat
+    ) -> some View {
         ZStack(alignment: labelSide == .leading ? .topLeading : .topTrailing) {
             bgColor
 
-            if let nsImage = image {
+            if viewModel.isZoomed {
+                zoomedImage(image, covering: rect)
+            } else if let nsImage = image {
                 Image(nsImage: nsImage)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
@@ -108,7 +211,10 @@ struct PreviewView: View {
 
     private var singleView: some View {
         ZStack {
-            if let nsImage = viewModel.previewNSImage {
+            if viewModel.isZoomed {
+                zoomedImage(viewModel.previewNSImage, covering: viewModel.previewImageRect)
+                zoomBadge
+            } else if let nsImage = viewModel.previewNSImage {
                 Image(nsImage: nsImage)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
@@ -142,7 +248,7 @@ struct PreviewView: View {
         } description: {
             VStack(spacing: 4) {
                 Text("⌘O open  \u{2022}  ⌘⇧I import from Photos  \u{2022}  ⌘⌥I source folder")
-                Text("↑↓ cycle LUTs  \u{2022}  V side by side  \u{2022}  Space compare original")
+                Text("↑↓ cycle LUTs  \u{2022}  V side by side  \u{2022}  Space compare original  \u{2022}  Z zoom")
             }
         } actions: {
             Button("Open…") { viewModel.openImageDialog() }
