@@ -81,6 +81,11 @@ reconfigures it instead of re-opening the file, unless a field was reset, which 
 one is checked only where a DNG exists — `RenderEngineTests.testADevelopDragReusesThePreviewFilterAndMatchesAFreshOne`
 skips on CI.
 
+**And the LUT library stopped holding every table** (11/2026). A file-backed `CubeLUT` keeps its
+name, size and swatches and re-reads its `.cube` when a filter is built; each engine's
+`LUTFilterCache` keeps the eight most recent. A file edited in place since the scan renders its new
+contents, and one deleted or resized renders ungraded. Pinned by `LUTTableStorageTests`.
+
 ### B3 — Launch blocked on disk I/O · Medium · [fixed]
 
 `LUTLibrary.scan` parsed every `.cube` synchronously on the main actor — a 33³ LUT is ~36k lines of text

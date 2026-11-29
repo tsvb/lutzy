@@ -125,7 +125,7 @@ final class LUTIDTests: TempDirectoryTestCase {
     ///
     /// This is what makes registry-and-library resolution order unobservable, which in turn is why a
     /// mutation swapping that order is *equivalent* rather than a coverage gap — see the note in
-    /// `scripts/mutate-step9.sh`. The reasoning is that `LUTLibrary.scanSync` only ever builds
+    /// `scripts/mutate-step9.sh`. The reasoning is that `LUTLibrary.scanFolder` only ever builds
     /// `CubeLUT(url:)`, whose ID is a filesystem path and so begins with `/`. That is airtight today
     /// and load-bearing for an argument recorded in the migration notes, so it is worth a test rather
     /// than a paragraph: if the library ever starts minting synthetic IDs, the equivalence quietly

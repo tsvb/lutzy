@@ -113,7 +113,15 @@ final class LUTLibrary {
         isScanning = true
 
         scanTask = Task {
-            let outcome = await Task.detached { Self.scanSync(folder) }.value
+            // Detached so the parse never runs on the main actor; the cancellation handler forwards
+            // a superseding scan's cancel to it, which a bare `Task.detached` would not receive —
+            // the old scan used to parse a whole folder nobody would see.
+            let work = Task.detached { await Self.scanFolder(folder) }
+            let outcome = await withTaskCancellationHandler {
+                await work.value
+            } onCancel: {
+                work.cancel()
+            }
             guard !Task.isCancelled else { return }
 
             self.isScanning = false
@@ -138,9 +146,13 @@ final class LUTLibrary {
         case failure(String)
     }
 
-    /// The blocking half of `scan`. Pure: takes a folder, returns categories.
-    /// `nonisolated` so it can run on a background executor.
-    private nonisolated static func scanSync(_ folder: URL) -> ScanOutcome {
+    /// The off-main half of `scan`. Pure: takes a folder, returns categories.
+    ///
+    /// Enumerates first, then **parses every file concurrently** in a task group. Parsing is the
+    /// cost — a 65³ cube is ~275,000 rows — and it is independent per file, so a library of a few
+    /// hundred cubes scans in roughly the time of the slowest file per core rather than the sum.
+    /// The order files finish in is irrelevant: results are sorted afterwards.
+    private nonisolated static func scanFolder(_ folder: URL) async -> ScanOutcome {
         var categoryMap: [String: [CubeLUT]] = [:]
 
         // `enumerator(at:)` hands back a live-but-empty enumerator for a folder
@@ -167,6 +179,7 @@ final class LUTLibrary {
         // the root is itself a symlink (matches ImageCollection.loadFromFolder).
         let rootPath = folder.resolvingSymlinksInPath().path
         var skipped = 0
+        var candidates: [(url: URL, category: String)] = []
 
         while let fileURL = enumerator.nextObject() as? URL {
             if Task.isCancelled { return .success([]) }
@@ -179,19 +192,37 @@ final class LUTLibrary {
                 : fileURL.lastPathComponent
             let components = relativePath.split(separator: "/")
             let category = components.count > 1 ? String(components[0]) : "General"
+            candidates.append((fileURL, category))
+        }
 
-            do {
-                let lut = try CubeLUT(url: fileURL, category: category)
-                categoryMap[category, default: []].append(lut)
-            } catch {
-                skipped += 1
-                print("Skipping \(fileURL.lastPathComponent): \(error)")
+        let parsed = await withTaskGroup(of: CubeLUT?.self) { group in
+            for candidate in candidates {
+                group.addTask {
+                    guard !Task.isCancelled else { return nil }
+                    do {
+                        return try CubeLUT(url: candidate.url, category: candidate.category)
+                    } catch {
+                        print("Skipping \(candidate.url.lastPathComponent): \(error)")
+                        return nil
+                    }
+                }
             }
+            var luts: [CubeLUT?] = []
+            for await lut in group { luts.append(lut) }
+            return luts
+        }
+        if Task.isCancelled { return .success([]) }
+
+        for lut in parsed {
+            guard let lut else { skipped += 1; continue }
+            categoryMap[lut.category, default: []].append(lut)
         }
 
         var cats: [Category] = []
         for key in categoryMap.keys.sorted() {
-            let sorted = categoryMap[key]!.sorted { $0.name < $1.name }
+            // Name, then path: two files can clean to the same display name, and without a
+            // tiebreak their order would depend on which finished parsing first.
+            let sorted = categoryMap[key]!.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
             cats.append(Category(id: key, name: key, luts: sorted))
         }
 
