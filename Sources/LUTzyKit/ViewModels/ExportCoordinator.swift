@@ -42,8 +42,29 @@ final class ExportCoordinator {
     /// document, at which scale, in which format — without a GPU or a file on disk.
     private let engine: any RenderEngining
 
-    init(engine: any RenderEngining = RenderEngine.shared) {
+    /// Where `options` are read from. Injectable so tests use a private suite.
+    private let defaults: UserDefaults
+
+    /// Quality and size, read fresh for every export so a change in Settings applies at once.
+    var options: ExportOptions { ExportOptions(defaults: defaults) }
+
+    /// Whether Export All is running, as opposed to a single export: the status bar shows progress
+    /// and a Cancel button only for a batch.
+    private(set) var isBatchExporting = false
+
+    /// Set by `cancelBatchExport()`; the batch loop stops before its next image.
+    private var isCancellingBatch = false
+
+    /// The most recent finished export: what the status bar said about it, and what to reveal.
+    ///
+    /// The message is kept so the status bar can offer "Show in Finder" only while it is still
+    /// showing *this* export's result — the next status message replaces it, and the button with it,
+    /// without anything having to clear this.
+    private(set) var lastExport: (message: String, location: URL)?
+
+    init(engine: any RenderEngining = RenderEngine.shared, defaults: UserDefaults = .standard) {
         self.engine = engine
+        self.defaults = defaults
         // Launch default from Settings (⌘,). Read once: see `AppPreference`.
         if let raw = UserDefaults.standard.string(forKey: AppPreference.defaultExportFormat),
            let format = ExportFormat(rawValue: raw) {
@@ -51,9 +72,6 @@ final class ExportCoordinator {
         }
     }
 
-    /// Quality for the lossy encoders. Hardcoded as it always was; a UI for it is Step 12's
-    /// export descriptor.
-    private static let exportQuality: CGFloat = 0.95
 
     // MARK: - Types
 
@@ -76,6 +94,8 @@ final class ExportCoordinator {
         let exported: Int
         let failed: Int
         let total: Int
+        /// Stopped by `cancelBatchExport()` before reaching the end.
+        var cancelled = false
     }
 
     // MARK: - Naming
@@ -130,16 +150,17 @@ final class ExportCoordinator {
     ) {
         isExporting = true
         onStatus?("Exporting...")
+        let options = self.options
 
         Task { [engine, format] in
             do {
                 let data = try await engine.encode(
-                    source: source, document: document, lut: lut, scale: .full,
-                    format: format, quality: Self.exportQuality, space: .current
+                    source: source, document: document, lut: lut, scale: options.scale,
+                    format: format, quality: CGFloat(options.jpegQuality), space: .current
                 )
                 try await Self.write(data, to: url)
                 self.isExporting = false
-                self.onStatus?("Exported: \(url.lastPathComponent)")
+                self.finish("Exported: \(url.lastPathComponent)", revealing: url)
             } catch {
                 self.isExporting = false
                 self.onError?("Export failed: \(error.localizedDescription)")
@@ -188,22 +209,32 @@ final class ExportCoordinator {
         to folder: URL
     ) async -> BatchOutcome {
         isExporting = true
+        isBatchExporting = true
+        isCancellingBatch = false
         batchProgress = 0
         let total = items.count
         onStatus?("Exporting 0 of \(total)…")
 
         let fmt = format
+        let options = self.options
         var exported = 0
         var failed = 0
+        var cancelled = false
 
         for (index, item) in items.enumerated() {
+            // Checked between images, never during one: an encode cannot be interrupted, and a
+            // file half-written to disk is worse than one more finished export.
+            if isCancellingBatch {
+                cancelled = true
+                break
+            }
             if let source = Self.source(for: item) {
                 let base = Self.exportBaseName(source: item.name, lut: lut)
                 let dest = uniqueExportURL(in: folder, base: base, ext: fmt.fileExtension)
                 do {
                     let data = try await engine.encode(
-                        source: source, document: document, lut: lut, scale: .full,
-                        format: fmt, quality: Self.exportQuality, space: .current
+                        source: source, document: document, lut: lut, scale: options.scale,
+                        format: fmt, quality: CGFloat(options.jpegQuality), space: .current
                     )
                     try await Self.write(data, to: dest)
                     exported += 1
@@ -219,11 +250,27 @@ final class ExportCoordinator {
             onStatus?("Exporting \(done) of \(total)…")
         }
 
-        let outcome = BatchOutcome(exported: exported, failed: failed, total: total)
+        let outcome = BatchOutcome(exported: exported, failed: failed, total: total, cancelled: cancelled)
         isExporting = false
+        isBatchExporting = false
+        isCancellingBatch = false
         batchProgress = 0
-        onStatus?(Self.summary(for: outcome, folder: folder))
+        finish(Self.summary(for: outcome, folder: folder), revealing: folder)
         return outcome
+    }
+
+    /// Stop Export All before its next image. The image being encoded finishes and is kept; the
+    /// summary says how far it got. A no-op when no batch is running.
+    func cancelBatchExport() {
+        guard isBatchExporting else { return }
+        isCancellingBatch = true
+        onStatus?("Cancelling after this image…")
+    }
+
+    /// Report a finished export and remember what to reveal for it.
+    private func finish(_ message: String, revealing location: URL) {
+        lastExport = (message, location)
+        onStatus?(message)
     }
 
     /// Write off the main actor.
@@ -252,6 +299,10 @@ final class ExportCoordinator {
     /// The line shown when a batch finishes.
     nonisolated static func summary(for outcome: BatchOutcome, folder: URL) -> String {
         let destination = folder.lastPathComponent
+        if outcome.cancelled {
+            let failures = outcome.failed == 0 ? "" : " (\(outcome.failed) failed)"
+            return "Cancelled — exported \(outcome.exported) of \(outcome.total)\(failures) to \(destination)"
+        }
         if outcome.failed == 0 {
             let plural = outcome.exported == 1 ? "" : "s"
             return "Exported \(outcome.exported) image\(plural) to \(destination)"

@@ -8,6 +8,9 @@ struct SettingsView: View {
     @AppStorage(AppPreference.defaultExportFormat) private var defaultExportFormat = ExportFormat.jpeg.rawValue
     @AppStorage(AppPreference.collapsedLUTCategories) private var collapsedLUTCategories = ""
     @AppStorage(AppPreference.automaticUpdateChecks) private var automaticUpdateChecks = true
+    @AppStorage(AppPreference.exportJPEGQuality) private var exportJPEGQuality = ExportOptions.defaultJPEGQuality
+    /// 0 is full resolution — see `ExportOptions.maxLongEdge`.
+    @AppStorage(AppPreference.exportMaxLongEdge) private var exportMaxLongEdge = 0
 
     var body: some View {
         Form {
@@ -23,6 +26,30 @@ struct SettingsView: View {
                 Text("At launch")
             } footer: {
                 Text("Applied the next time LUTzy opens. The toolbar changes the current window.")
+            }
+
+            Section {
+                LabeledContent("JPEG quality") {
+                    HStack(spacing: 8) {
+                        Slider(value: $exportJPEGQuality, in: ExportOptions.jpegQualityRange, step: 0.01)
+                            .frame(width: 160)
+                            .accessibilityLabel("JPEG quality")
+                        Text("\(Int((exportJPEGQuality * 100).rounded()))%")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                }
+                Picker("Size", selection: $exportMaxLongEdge) {
+                    Text("Full resolution").tag(0)
+                    ForEach(ExportOptions.longEdgeChoices, id: \.self) { edge in
+                        Text("\(edge) px long edge").tag(edge)
+                    }
+                }
+            } header: {
+                Text("Export")
+            } footer: {
+                Text("Applies to Export and Export All from the next export on. Quality affects JPEG only; a smaller source is never enlarged.")
             }
 
             Section("LUT library") {

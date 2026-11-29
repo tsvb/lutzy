@@ -405,6 +405,8 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   flush, a replaced cube renders **0/255** different from the one it replaced.
 - Export quality is hardcoded at 0.95 with no UI, and no EXIF/ICC metadata survives an export. Note that
   metadata cannot be injected through `CIImageRepresentationOption` — it needs `CGImageDestination`.
+  **[partly fixed]** (11/2026): quality and an optional long-edge size are in Settings
+  (`ExportOptions`), and Export All shows progress and can be cancelled. **Metadata is still open.**
 - Phase 2 — non-destructive pipeline, RAW develop controls, undo, per-image edits — was unbuilt at the
   time of this review. **[partly fixed]** since: Steps 0–10b shipped the first two. `EditDocument` is
   the look state, `RenderPipeline`/`RenderEngine` render the preview and both export paths from it,

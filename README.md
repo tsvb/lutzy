@@ -25,7 +25,7 @@ A 3D LUT is a table with a color at every lattice point. The photo's colors are 
 - **Filmstrip** when a source folder is open. <kbd>←</kbd> <kbd>→</kbd> or <kbd>[</kbd> <kbd>]</kbd> step through; the current look stays on. <kbd>⌘R</kbd> rescans.
 - **Window** — Liquid Glass toolbar, customizable (View ▸ Customize Toolbar…). The file and LUT names sit in the title. <kbd>⌘,</kbd> sets launch defaults: side-by-side, source browser, export format.
 - **Updates** — once a day the packaged app looks at this repo's [releases](https://github.com/tsvb/lutzy/releases) and offers anything newer. LUTzy ▸ Check for Updates… asks now. Install downloads the DMG, verifies the app inside is signed by the same Developer ID team as the running copy, swaps it in place, and relaunches. Off switch and skip-this-version in Settings.
-- **Export** — 16-bit TIFF, JPEG (quality 0.95), or PNG, always full resolution, named `{photo}_{LUT}.ext` (spaces in the LUT name become underscores). <kbd>⌘⇧E</kbd> Export All writes the whole look — develop, adjustments, LUT, intensity — and counts failures instead of aborting.
+- **Export** — 16-bit TIFF, JPEG, or PNG, named `{photo}_{LUT}.ext` (spaces in the LUT name become underscores). Settings (<kbd>⌘,</kbd>) sets JPEG quality (default 95%) and an optional long-edge size; the default is full resolution, and a smaller source is never enlarged. <kbd>⌘⇧E</kbd> Export All writes the whole look — develop, adjustments, LUT, intensity — counts failures instead of aborting, shows its progress in the status bar, and can be cancelled between images. After an export the status bar offers Show in Finder.
 
 ## Derive LUT from JPG
 
