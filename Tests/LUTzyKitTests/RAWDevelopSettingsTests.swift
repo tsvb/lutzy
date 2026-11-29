@@ -330,4 +330,52 @@ final class RAWDevelopSettingsTests: XCTestCase {
             + "— add it to the `gated` table or the `ungated` list above, whichever apply(to:) does"
         )
     }
+
+    // MARK: - Reconfiguring a filter in place
+
+    /// The engine reuses the preview's `CIRAWFilter` across develop changes, and decides whether it
+    /// may from `canBeApplied(over:)`'s two field lists. A stored property missing from them would
+    /// make a Reset of it a no-op on a reused filter — the old value would stay on screen — so the
+    /// lists must cover the type, and a `Mirror` is the only thing that can count it.
+    func testTheFieldListCoversEveryStoredProperty() {
+        let stored = Mirror(reflecting: RAWDevelopSettings()).children.count
+        let listed = RAWDevelopSettings.numericFields.count + RAWDevelopSettings.toggleFields.count
+        XCTAssertEqual(listed, stored,
+                       "RAWDevelopSettings has \(stored) stored properties but canBeApplied(over:) "
+                       + "checks \(listed) — add the new one to numericFields or toggleFields")
+        XCTAssertEqual(Set(RAWDevelopSettings.numericFields).count, RAWDevelopSettings.numericFields.count,
+                       "a numeric field is listed twice, so another one is missing")
+        XCTAssertEqual(Set(RAWDevelopSettings.toggleFields).count, RAWDevelopSettings.toggleFields.count,
+                       "a toggle field is listed twice, so another one is missing")
+    }
+
+    /// Setting, changing, and leaving alone are all exact over a configured filter; only clearing a
+    /// set field (a Reset) is not. Every field is exercised, so a list entry naming the wrong
+    /// property cannot pass.
+    func testOnlyClearingAFieldForcesARebuild() {
+        XCTAssertTrue(RAWDevelopSettings.neutral.canBeApplied(over: .neutral))
+
+        for field in RAWDevelopSettings.numericFields {
+            var set = RAWDevelopSettings()
+            set[keyPath: field as! WritableKeyPath<RAWDevelopSettings, Double?>] = 0.5
+            var changed = set
+            changed[keyPath: field as! WritableKeyPath<RAWDevelopSettings, Double?>] = 0.75
+
+            XCTAssertTrue(set.canBeApplied(over: .neutral), "setting \(field) is an overwrite")
+            XCTAssertTrue(changed.canBeApplied(over: set), "changing \(field) is an overwrite")
+            XCTAssertFalse(RAWDevelopSettings.neutral.canBeApplied(over: set),
+                           "clearing \(field) cannot be written back; the filter must be rebuilt")
+        }
+        for field in RAWDevelopSettings.toggleFields {
+            var set = RAWDevelopSettings()
+            set[keyPath: field as! WritableKeyPath<RAWDevelopSettings, Bool?>] = false
+            var changed = set
+            changed[keyPath: field as! WritableKeyPath<RAWDevelopSettings, Bool?>] = true
+
+            XCTAssertTrue(set.canBeApplied(over: .neutral), "setting \(field) is an overwrite")
+            XCTAssertTrue(changed.canBeApplied(over: set), "changing \(field) is an overwrite")
+            XCTAssertFalse(RAWDevelopSettings.neutral.canBeApplied(over: set),
+                           "clearing \(field) cannot be written back; the filter must be rebuilt")
+        }
+    }
 }

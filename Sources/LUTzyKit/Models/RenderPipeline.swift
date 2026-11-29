@@ -96,13 +96,7 @@ enum RenderPipeline {
         switch source.kind {
         case .raw:
             guard let filter = rawFilter(for: source.backing) else { return nil }
-            rawDevelop.apply(to: filter)
-
-            let factor = scale.factor(for: filter.nativeSize)
-            if factor < 1 {
-                filter.scaleFactor = Float(factor)
-            }
-            return filter.outputImage
+            return configure(filter, rawDevelop: rawDevelop, scale: scale)
 
         case .standard:
             guard let image = standardImage(for: source.backing) else { return nil }
@@ -110,6 +104,26 @@ enum RenderPipeline {
             guard factor < 1 else { return image }
             return lanczosScaled(image, by: factor)
         }
+    }
+
+    /// Configure a **freshly built** RAW filter for `rawDevelop` at `scale`, and develop it.
+    ///
+    /// Split out so `RenderEngine` can build the filter itself and keep it: a develop change on the
+    /// preview then re-runs only `apply(to:)` on the filter it already has (see
+    /// `RAWDevelopSettings.canBeApplied(over:)`) instead of re-opening the file. Both paths go through
+    /// this, so the scale decision cannot drift between them.
+    static func configure(
+        _ filter: CIRAWFilter,
+        rawDevelop: RAWDevelopSettings,
+        scale: RenderScale
+    ) -> CIImage? {
+        rawDevelop.apply(to: filter)
+
+        let factor = scale.factor(for: filter.nativeSize)
+        if factor < 1 {
+            filter.scaleFactor = Float(factor)
+        }
+        return filter.outputImage
     }
 
     /// Internal rather than private since Step 10a: `RenderEngine.rawCapabilities` builds a filter

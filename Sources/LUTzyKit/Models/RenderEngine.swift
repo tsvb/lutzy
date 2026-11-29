@@ -94,14 +94,26 @@ protocol RenderEngining: Sendable {
 ///
 /// Added in Step 4 **alongside** the old `ImageProcessor` path, which Steps 5–7 then cut over leaf by
 /// leaf — preview, export, histogram — until nothing was left of it to delete. As of Step 7 this is
-/// the **only** `CIContext` in the render stack. `RecipeExtractor` keeps its own by design (§3): it
-/// sits outside this stack, never imports `EditDocument`, and samples in a space pinned to sRGB
-/// regardless of `WorkingSpace.current`. Two contexts in the module, one in the render path, and
-/// `RenderStackTests` fails if a third appears.
+/// the **only type** that owns a `CIContext` in the render stack. `RecipeExtractor` keeps its own by
+/// design (§3): it sits outside this stack, never imports `EditDocument`, and samples in a space
+/// pinned to sRGB regardless of `WorkingSpace.current`. Two context-owning types in the module, one
+/// in the render path, and `RenderStackTests` fails if a third appears.
+///
+/// **Two instances, since the export split:** `shared` for what is on screen and `export` for files.
+/// An actor runs one call at a time, so while both shared one instance a full-resolution encode held
+/// it for its whole duration, and every preview frame queued behind it — Export All froze the
+/// sliders for the length of the batch. Same type, same pipeline, same rasterizer, so preview/export
+/// parity is unaffected; only the queue and the context's caching policy differ.
 actor RenderEngine: RenderEngining {
 
-    /// The app's engine. One instance, therefore one context.
+    /// The engine behind everything on screen: previews, the comparison baseline, the histogram, and
+    /// the RAW capability probe.
     static let shared = RenderEngine()
+
+    /// The engine behind every export, single and batch, so encodes never queue in front of a
+    /// preview frame. Does not cache intermediates: an export renders a full-resolution graph once,
+    /// and keeping its intermediates would pin that memory for nothing.
+    static let export = RenderEngine(cachesIntermediates: false)
 
     private let context: CIContext
 
@@ -110,13 +122,17 @@ actor RenderEngine: RenderEngining {
     /// behind this actor's serialization (§4.5).
     private let lutCache = LUTFilterCache()
 
-    init() {
+    /// - Parameter cachesIntermediates: Core Image's `.cacheIntermediates`. Worth having for a
+    ///   context that re-renders the same graph as the user drags; not for one that renders each
+    ///   graph once.
+    init(cachesIntermediates: Bool = true) {
         // Matches `ImageProcessor`: Metal when there is a device, the CPU fallback when there isn't
         // (CI runners included).
+        let options: [CIContextOption: Any] = [.cacheIntermediates: cachesIntermediates]
         if let device = MTLCreateSystemDefaultDevice() {
-            self.context = CIContext(mtlDevice: device)
+            self.context = CIContext(mtlDevice: device, options: options)
         } else {
-            self.context = CIContext()
+            self.context = CIContext(options: options)
         }
     }
 
@@ -367,19 +383,80 @@ actor RenderEngine: RenderEngining {
         let key = DevelopedKey(source: source, rawDevelop: rawDevelop, scale: scale)
         if key == developedKey, let developedImage { return developedImage }
 
-        guard let image = RenderPipeline.developedSource(
-            source, rawDevelop: rawDevelop, scale: scale
-        ) else { return nil }
+        let developed: CIImage?
+        switch source.kind {
+        case .raw:
+            developed = developedRAWPreview(source, rawDevelop, scale)
+        case .standard:
+            developed = RenderPipeline.developedSource(source, rawDevelop: rawDevelop, scale: scale)
+        }
+        guard let image = developed else { return nil }
 
         developedKey = key
         developedImage = image
         return image
     }
 
-    /// Drop the developed-source memo. Not needed for correctness — the key covers every input — but
-    /// it lets a caller release the intermediates when no image is on screen.
+    // MARK: - The preview's RAW filter
+
+    /// The `CIRAWFilter` behind the current RAW preview, and the develop settings it was last
+    /// configured with.
+    private struct RAWFilterEntry {
+        let source: ImageSource
+        let scale: RenderScale
+        let filter: CIRAWFilter
+        var applied: RAWDevelopSettings
+    }
+
+    private var rawFilterEntry: RAWFilterEntry?
+
+    /// How many preview RAW filters have been built from the file, and how many renders reconfigured
+    /// the one already held. Internal for the tests: like `cachedFilterCount`, a reuse that silently
+    /// stopped happening is invisible in the pixels.
+    private(set) var rawFiltersBuilt = 0
+    private(set) var rawFilterReuses = 0
+
+    /// Develop a RAW for the preview, **reconfiguring the filter already held** when it can.
+    ///
+    /// The developed-source memo above covers renders whose develop settings did not move — a LUT or
+    /// adjustment drag. A develop drag misses it on every tick, and before this each miss built a
+    /// new `CIRAWFilter` from the file: re-opening and re-parsing a RAW tens of times a second. Now
+    /// the filter for the open image is kept, and a develop change re-runs `apply(to:)` on it.
+    ///
+    /// Reuse requires the same source and scale, and that the new settings clear no field the old
+    /// ones set — `RAWDevelopSettings.canBeApplied(over:)` explains why a Reset has to rebuild. Every
+    /// other case builds a fresh filter, exactly as before, so the worst case is the old cost.
+    ///
+    /// **Preview only.** Export builds its own filter per call through `RenderPipeline`, so nothing a
+    /// preview drag did to this filter can reach a file.
+    private func developedRAWPreview(
+        _ source: ImageSource,
+        _ rawDevelop: RAWDevelopSettings,
+        _ scale: RenderScale
+    ) -> CIImage? {
+        if let entry = rawFilterEntry, entry.source == source, entry.scale == scale,
+           rawDevelop.canBeApplied(over: entry.applied) {
+            rawDevelop.apply(to: entry.filter)
+            rawFilterEntry?.applied = rawDevelop
+            rawFilterReuses += 1
+            return entry.filter.outputImage
+        }
+
+        guard let filter = RenderPipeline.rawFilter(for: source.backing) else {
+            rawFilterEntry = nil
+            return nil
+        }
+        rawFiltersBuilt += 1
+        let image = RenderPipeline.configure(filter, rawDevelop: rawDevelop, scale: scale)
+        rawFilterEntry = RAWFilterEntry(source: source, scale: scale, filter: filter, applied: rawDevelop)
+        return image
+    }
+
+    /// Drop the developed-source memo and the preview's RAW filter. Not needed for correctness — the
+    /// keys cover every input — but it lets a caller release them when no image is on screen.
     func invalidateSourceCache() {
         developedKey = nil
         developedImage = nil
+        rawFilterEntry = nil
     }
 }
