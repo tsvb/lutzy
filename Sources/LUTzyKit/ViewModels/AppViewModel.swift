@@ -194,6 +194,20 @@ final class AppViewModel {
 
     var previewNSImage: NSImage?
     var originalPreviewNSImage: NSImage?
+
+    /// The part of the image each published preview covers, in normalized top-left coordinates: the
+    /// unit square for a fitted render, the visible region for a zoomed one. Published with the image
+    /// so the view can place a frame rendered for an earlier pan or zoom where it belongs while the
+    /// next one renders — the image follows the pointer instead of jumping when the render lands.
+    var previewImageRect = PreviewZoom.unitRect
+    var originalPreviewImageRect = PreviewZoom.unitRect
+
+    /// Fit-to-window, or a magnification and a centre. See `PreviewZoom`.
+    ///
+    /// Kept across image opens, like the look: comparing one detail across a burst means stepping
+    /// through the folder at the same zoom and spot. Normalized coordinates make that well-defined
+    /// for files of different sizes.
+    private(set) var zoom = PreviewZoom.fit
     var isShowingOriginal: Bool = false
     var isSideBySide: Bool = true
 
@@ -758,10 +772,103 @@ final class AppViewModel {
     ///
     /// Re-renders both panels when the box changes, through the same coalescing loops as an edit,
     /// so a live window resize costs as many renders as the engine can finish, not one per frame.
+    /// One panel's canvas in device pixels, exactly as last measured. Zoom maths needs the real
+    /// size — the bucketed `maxPreview` would put the viewport in the wrong place.
+    private(set) var canvasPixels: CGSize = .zero
+
     func setPreviewViewport(_ viewport: PreviewViewport) {
+        // The exact canvas, for zoom; the bucketed box below is only for the fitted render.
+        if viewport.pixelSize != canvasPixels {
+            canvasPixels = viewport.pixelSize
+            if isZoomed {
+                scheduleOriginalPreview()
+                schedulePreview()
+            }
+        }
         let box = PreviewViewport.box(for: viewport.pixelSize, replacing: maxPreview)
         guard box != maxPreview else { return }
         maxPreview = box
+        guard imageSource != nil else { return }
+        scheduleOriginalPreview()
+        schedulePreview()
+    }
+
+    // MARK: - Zoom and pan
+
+    /// The open image's size in pixels; zero with nothing open.
+    private var imagePixels: CGSize { imageSource?.nativeExtent ?? .zero }
+
+    /// Whether the canvas shows less than the whole image.
+    var isZoomed: Bool { zoom.isZoomed(image: imagePixels, canvas: canvasPixels) }
+
+    /// The magnification on screen, fitted or not — device pixels per image pixel, so 1 is 100%.
+    var displayedMagnification: CGFloat {
+        zoom.effectiveMagnification(image: imagePixels, canvas: canvasPixels)
+    }
+
+    /// The canvas mapped into normalized image coordinates, for the view to place rendered frames.
+    var zoomViewport: CGRect { zoom.viewport(image: imagePixels, canvas: canvasPixels) }
+
+    /// What the next on-screen render should ask for, and the part of the image it will cover.
+    ///
+    /// Fitted: the whole image into the bucketed box. Zoomed: develop at the zoom's magnification
+    /// (capped at full resolution) and rasterize only the visible region — Core Image evaluates
+    /// lazily, so a 100% view costs roughly the pixels on screen. Both panels and both loops read
+    /// this one property, so the side-by-side halves always show the same region.
+    private var onScreenScale: (scale: RenderScale, rect: CGRect) {
+        if let region = zoom.region(image: imagePixels, canvas: canvasPixels) {
+            return (.region(factor: region.factor, rect: region.rect), region.rect)
+        }
+        return (.preview(maxSize: maxPreview), PreviewZoom.unitRect)
+    }
+
+    func zoomToFit() { changeZoom { $0 = .fit } }
+
+    func zoomToActualSize() {
+        changeZoom { $0.setMagnification(1, image: imagePixels, canvas: canvasPixels) }
+    }
+
+    func zoomIn() { changeZoom { $0.zoomIn(image: imagePixels, canvas: canvasPixels) } }
+
+    func zoomOut() { changeZoom { $0.zoomOut(image: imagePixels, canvas: canvasPixels) } }
+
+    /// Z and double-click: fit ↔ 100%. `canvasFraction` is where on the panel the click landed, 0…1
+    /// on each axis from the top-left; zooming in centres that spot.
+    func toggleZoom(atCanvasFraction canvasFraction: CGPoint? = nil) {
+        let image = imagePixels
+        let canvas = canvasPixels
+        changeZoom { zoom in
+            let point = canvasFraction.map {
+                zoom.imagePoint(
+                    atCanvas: CGPoint(x: $0.x * canvas.width, y: $0.y * canvas.height),
+                    image: image, canvas: canvas
+                )
+            }
+            zoom.toggleActualSize(at: point, image: image, canvas: canvas)
+        }
+    }
+
+    /// A pinch: set the magnification outright. Below fit, falls back to fit.
+    func setZoomMagnification(_ magnification: CGFloat) {
+        changeZoom { $0.setMagnification(magnification, image: imagePixels, canvas: canvasPixels) }
+    }
+
+    /// A drag of the image by `canvasFraction` of the panel (0…1 per axis). The image follows the
+    /// pointer; a no-op when not zoomed.
+    func panPreview(byCanvasFraction canvasFraction: CGSize) {
+        let canvas = canvasPixels
+        let delta = CGSize(width: canvasFraction.width * canvas.width,
+                           height: canvasFraction.height * canvas.height)
+        changeZoom { $0.pan(by: delta, image: imagePixels, canvas: canvas) }
+    }
+
+    /// Apply a zoom change and re-render both panels if it moved anything. Every pan and pinch tick
+    /// comes through here, and the render loops coalesce them like a slider drag.
+    private func changeZoom(_ change: (inout PreviewZoom) -> Void) {
+        var next = zoom
+        change(&next)
+        guard next != zoom else { return }
+        zoom = next
         guard imageSource != nil else { return }
         scheduleOriginalPreview()
         schedulePreview()
@@ -832,9 +939,10 @@ final class AppViewModel {
             if Task.isCancelled { return }
             let generation = previewGeneration
             let (requested, lut) = displayRequest
+            let (renderScale, renderRect) = onScreenScale
             let cgImage = await engine.makeCGImage(
                 source: imageSource, document: requested, lut: lut,
-                scale: .preview(maxSize: maxPreview), space: .current
+                scale: renderScale, space: .current
             )
             // Cancelled means a different image opened. `cancelPreviewRenders()` has already cleared
             // `previewTask`, and a replacement loop may own it now, so touch nothing on the way out.
@@ -845,6 +953,7 @@ final class AppViewModel {
                     cgImage: cgImage,
                     size: NSSize(width: cgImage.width, height: cgImage.height)
                 )
+                previewImageRect = renderRect
             } else {
                 // Not per-LUT validation — a bad cube is caught and reported at parse time (§7).
                 // This is the render itself failing, which means the source stopped being readable.
@@ -880,9 +989,10 @@ final class AppViewModel {
             if Task.isCancelled { return }
             let generation = originalPreviewGeneration
             let baseline = document.originalForComparison
+            let (renderScale, renderRect) = onScreenScale
             let cgImage = await engine.makeCGImage(
                 source: imageSource, document: baseline, lut: nil,
-                scale: .preview(maxSize: maxPreview), space: .current
+                scale: renderScale, space: .current
             )
             guard !Task.isCancelled else { return }
 
@@ -891,6 +1001,7 @@ final class AppViewModel {
                     cgImage: cgImage,
                     size: NSSize(width: cgImage.width, height: cgImage.height)
                 )
+                originalPreviewImageRect = renderRect
             }
 
             if generation == originalPreviewGeneration { break }
@@ -944,6 +1055,11 @@ final class AppViewModel {
         // Both halves of the gate: an inspector parked on Develop shows no histogram, so tallying
         // one on every settled render of a slider drag is pure waste.
         guard isInspectorPresented, inspectorTab == .info else { return }
+        // Not while zoomed. The histogram describes the whole image, so it renders the fitted
+        // preview; doing that between zoomed frames would swap the engine's single developed-source
+        // entry back and forth and re-develop on every pan. It is recomputed when the zoom returns
+        // to fit, since leaving the zoom re-renders the preview and the loop settles.
+        guard !isZoomed else { return }
         guard let imageSource else {
             histogram = nil
             return

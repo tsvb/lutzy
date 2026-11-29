@@ -310,6 +310,17 @@ mutate "AppViewModel: a library scan flushes only the preview engine" "$VM" \
   's/let engines = \[self\.engine, self\.exportEngine\]/let engines = [self.engine]/' \
   "ExportCutoverTests"
 
+echo "=== zoom: region renders ==="
+mutate "RenderEngine: a zoomed crop is measured from the bottom, not the top" "$RE" \
+  's/y: extent\.minY \+ \(1 - crop\.maxY\) \* extent\.height,/y: extent.minY + crop.minY * extent.height,/' \
+  "PreviewZoomTests"
+mutate "RenderEngine: a pan re-develops because the memo keys on the visible rectangle" "$RE" \
+  's/        let scale = scale\.developmentKey\n//' \
+  "PreviewZoomTests"
+mutate "AppViewModel: the histogram re-tallies between zoomed frames" "$VM" \
+  's/        guard !isZoomed else \{ return \}\n//' \
+  "PreviewZoomTests"
+
 echo "=== the histogram belongs to the Info tab ==="
 mutate "AppViewModel: tally a histogram for the Develop tab too" "$VM" \
   's/        guard isInspectorPresented, inspectorTab == \.info else \{ return \}/        guard isInspectorPresented else { return }/' \

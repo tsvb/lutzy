@@ -17,7 +17,7 @@ A 3D LUT is a table with a color at every lattice point. The photo's colors are 
   JPEG, PNG, TIFF, BMP, HEIC.
 - **Import** — drop a file, a folder, several files, pictures straight from Photos, or a bitmap from any app. <kbd>⌘O</kbd> file · <kbd>⌘⇧I</kbd> Photos (max 50) · <kbd>⌘⌥I</kbd> source folder.
 - **LUTs** — `.cube` 3D (`LUT_3D_SIZE`, `DOMAIN_MIN` / `DOMAIN_MAX`) through `CIColorCubeWithColorSpace` on Metal. Sidebar scans recursively, groups by subfolder, searchable. Intensity 0–100%, in the Adjust inspector. <kbd>⌘⇧L</kbd> picks the folder.
-- **Preview** — <kbd>V</kbd> side-by-side / single. Hold <kbd>Space</kbd> in single view for the original. <kbd>↑</kbd> <kbd>↓</kbd> walk the library.
+- **Preview** — <kbd>V</kbd> side-by-side / single. Hold <kbd>Space</kbd> in single view for the original. <kbd>↑</kbd> <kbd>↓</kbd> walk the library. <kbd>Z</kbd> or a double-click toggles fit ↔ 100%; pinch or <kbd>⌘=</kbd> <kbd>⌘-</kbd> zoom, drag pans, and both side-by-side panels follow. A zoomed view renders only the visible region, at up to full resolution.
 - **Inspector** <kbd>⌘I</kbd>
   - **Info** — histogram of what's on screen (graded, or original while Space is down) plus EXIF / TIFF / GPS
   - **Develop** — the `CIRAWFilter` knobs this file's decoder actually supports
@@ -56,6 +56,9 @@ The RAW is developed with the same default `CIRAWFilter` settings the rest of th
 | <kbd>←</kbd> <kbd>→</kbd> or <kbd>[</kbd> <kbd>]</kbd> | previous / next image |
 | <kbd>Space</kbd> (hold) | original, in single view |
 | <kbd>V</kbd> | side-by-side / single |
+| <kbd>Z</kbd> or double-click | fit ↔ 100% (double-click zooms on the spot clicked) |
+| <kbd>⌘0</kbd> / <kbd>⌘1</kbd> | zoom to fit / actual size |
+| <kbd>⌘=</kbd> <kbd>⌘-</kbd>, pinch | zoom in / out; drag to pan while zoomed |
 | <kbd>⌘I</kbd> | inspector |
 
 **File**

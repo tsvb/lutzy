@@ -28,6 +28,19 @@ public struct LUTzyCommands: Commands {
             }
         }
 
+        // The View menu. ⌘0 / ⌘1 / ⌘= / ⌘- are the system-wide zoom conventions (Preview, Safari).
+        CommandGroup(before: .toolbar) {
+            Button("Zoom to Fit") { post(.zoomToFit) }
+                .keyboardShortcut("0")
+            Button("Actual Size") { post(.zoomToActualSize) }
+                .keyboardShortcut("1")
+            Button("Zoom In") { post(.zoomIn) }
+                .keyboardShortcut("=")
+            Button("Zoom Out") { post(.zoomOut) }
+                .keyboardShortcut("-")
+            Divider()
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("Open Image...") { post(.openImage) }
                 .keyboardShortcut("o")
@@ -101,6 +114,18 @@ struct MenuCommandReceivers: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .checkForUpdates)) { _ in
                 viewModel.updates.checkNow()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .zoomToFit)) { _ in
+                viewModel.zoomToFit()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .zoomToActualSize)) { _ in
+                viewModel.zoomToActualSize()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .zoomIn)) { _ in
+                viewModel.zoomIn()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .zoomOut)) { _ in
+                viewModel.zoomOut()
+            }
     }
 }
 
@@ -116,4 +141,8 @@ extension Notification.Name {
     static let refreshSourceFolder = Notification.Name("LUTzy.refreshSourceFolder")
     static let deriveRecipe = Notification.Name("LUTzy.deriveRecipe")
     static let checkForUpdates = Notification.Name("LUTzy.checkForUpdates")
+    static let zoomToFit = Notification.Name("LUTzy.zoomToFit")
+    static let zoomToActualSize = Notification.Name("LUTzy.zoomToActualSize")
+    static let zoomIn = Notification.Name("LUTzy.zoomIn")
+    static let zoomOut = Notification.Name("LUTzy.zoomOut")
 }

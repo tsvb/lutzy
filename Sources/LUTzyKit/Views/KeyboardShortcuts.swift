@@ -28,13 +28,15 @@ enum KeyAction: Equatable, Sendable {
     case previousImage
     case nextImage
     case toggleSideBySide
+    /// Z: fit ↔ 100%, centred. A double-click does the same on the spot clicked.
+    case toggleZoom
 }
 
 /// The table behind the main window's plain-key shortcuts.
 enum KeyCommandMap {
     /// The keys `ContentView` subscribes to. Both cases of `v` because a held Shift changes the key.
     static var keys: Set<KeyEquivalent> {
-        [.upArrow, .downArrow, .leftArrow, .rightArrow, .space, "v", "V", "[", "]"]
+        [.upArrow, .downArrow, .leftArrow, .rightArrow, .space, "v", "V", "z", "Z", "[", "]"]
     }
 
     /// Down and up for Space; repeat so a held arrow keeps stepping, as it did under AppKit.
@@ -83,7 +85,7 @@ enum KeyCommandMap {
             break
         case .repeat:
             // Stepping repeats; a toggle does not.
-            if character == "v" || character == "V" { return nil }
+            if ["v", "V", "z", "Z"].contains(character) { return nil }
         default:
             return nil
         }
@@ -94,6 +96,7 @@ enum KeyCommandMap {
         case KeyEquivalent.leftArrow.character, "[": return collectionActive ? .previousImage : nil
         case KeyEquivalent.rightArrow.character, "]": return collectionActive ? .nextImage : nil
         case "v", "V": return .toggleSideBySide
+        case "z", "Z": return .toggleZoom
         default: return nil
         }
     }
@@ -109,6 +112,7 @@ extension AppViewModel {
         case .previousImage: selectPreviousImage()
         case .nextImage: selectNextImage()
         case .toggleSideBySide: toggleSideBySide()
+        case .toggleZoom: toggleZoom()
         }
     }
 }

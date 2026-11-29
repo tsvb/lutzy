@@ -16,6 +16,43 @@ enum RenderScale: Sendable, Equatable {
     case preview(maxSize: CGSize)
     /// Native resolution.
     case full
+    /// A zoomed preview: develop at `factor` of native resolution, then rasterize only `rect`.
+    ///
+    /// `rect` is in **normalized image coordinates, top-left origin** — the convention
+    /// `PreviewZoom` uses — and `RenderEngine` converts it to Core Image's bottom-left extent space.
+    /// Normalized so the caller needs neither the developed size nor Core Image's origin.
+    ///
+    /// The develop stage depends on `factor` alone, never on `rect`; see `developmentKey`. That is
+    /// what makes panning cheap: every pan at one zoom shares one developed image.
+    case region(factor: CGFloat, rect: CGRect)
+
+    /// This scale with the part the develop stage cannot see removed — the visible rectangle of a
+    /// region. What the engine keys its developed-source memo and its RAW filter on, so a pan never
+    /// re-develops.
+    var developmentKey: RenderScale {
+        switch self {
+        case .preview, .full:
+            return self
+        case .region(let factor, _):
+            return .region(factor: factor, rect: .zero)
+        }
+    }
+
+    /// The part of the developed image to rasterize, normalized with a top-left origin. `nil` means
+    /// all of it.
+    var cropRect: CGRect? {
+        if case .region(_, let rect) = self { return rect }
+        return nil
+    }
+
+    /// Whether the engine memoizes the developed source for this scale: everything on screen does,
+    /// an export does not.
+    var isOnScreen: Bool {
+        switch self {
+        case .preview, .region: return true
+        case .full: return false
+        }
+    }
 
     /// The factor to render `nativeExtent` at, in 0…1.
     ///
@@ -33,6 +70,9 @@ enum RenderScale: Sendable, Equatable {
                   maxSize.width > 0, maxSize.height > 0
             else { return 1.0 }
             return min(maxSize.width / nativeExtent.width, maxSize.height / nativeExtent.height, 1.0)
+        case .region(let factor, _):
+            guard factor.isFinite, factor > 0 else { return 1.0 }
+            return min(factor, 1.0)
         }
     }
 }
