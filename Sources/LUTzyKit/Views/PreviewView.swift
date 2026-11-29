@@ -6,6 +6,15 @@ struct PreviewView: View {
     let viewModel: AppViewModel
     @State private var isDropTargeted = false
 
+    /// The preview area in points, measured so the render can match it — see `PreviewViewport`.
+    @State private var canvasSize: CGSize = .zero
+    @Environment(\.displayScale) private var displayScale
+
+    /// Two images share the canvas in the comparison view, one otherwise.
+    private var panelCount: Int {
+        viewModel.isSideBySide && viewModel.isComparisonAvailable ? 2 : 1
+    }
+
     private let bgColor = Color(nsColor: NSColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1))
 
     var body: some View {
@@ -32,6 +41,15 @@ struct PreviewView: View {
                     .strokeBorder(Color.accentColor, lineWidth: 3)
                     .padding(4)
             }
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
+        // `initial: true` so the first layout reports in; after that, a resize, a move to a display
+        // with a different scale, or a change of panel count each do.
+        .onChange(
+            of: PreviewViewport(canvas: canvasSize, displayScale: displayScale, panels: panelCount),
+            initial: true
+        ) { _, viewport in
+            viewModel.setPreviewViewport(viewport)
         }
         // A delegate rather than `dropDestination(for: URL.self)`: Photos drags carry file promises,
         // not URLs, and only the delegate can reach the pasteboard to redeem them (see `ImageDrop`).
