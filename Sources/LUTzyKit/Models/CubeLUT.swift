@@ -10,10 +10,39 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
     let category: String    // folder name or "General"
     let url: URL
     let size: Int
-    private let tableData: Data  // flattened RGBARGBA... float32 for Core Image
+    /// Where the RGBA float32 table Core Image needs comes from. See `Storage`.
+    private let storage: Storage
     /// `referencePatches` pushed through this cube, in order — the sidebar's fingerprint of the
     /// look. Computed once at init from the same floats the table is built from.
     let swatches: [SIMD3<Float>]
+
+    /// **A LUT read from a file does not keep its table.** Every LUT in the library used to hold its
+    /// full table for as long as the library existed — ~575 KB for a 33³ cube, ~4.4 MB for a 65³ — so
+    /// a few hundred cubes cost hundreds of MB to over a GB, almost all of it for looks nobody had
+    /// selected. A file-backed LUT now keeps only what the sidebar needs (name, size, swatches) and
+    /// re-reads the file when a filter is built. `LUTFilterCache` holds the filters, and with them
+    /// the tables, of the eight most recently used LUTs per engine, so cycling between a few looks
+    /// reads each file once.
+    ///
+    /// The cost is a parse on first use, a few milliseconds for a typical cube, inside the engine
+    /// actor rather than on the main thread. And a table now reflects the file **as it is when it
+    /// is read**: a `.cube` edited in place shows its new contents (the swatches update on the next
+    /// rescan), and one deleted or reshaped since the scan has no table, so it renders ungraded —
+    /// the same outcome as any LUT that cannot be resolved.
+    ///
+    /// LUTs built in memory (a fresh derive, test fixtures) have no file to go back to and keep
+    /// their table resident.
+    private enum Storage: Sendable {
+        case resident(Data)
+        case file
+    }
+
+    /// Whether this LUT holds its table in memory. For tests: a file-backed LUT that quietly kept
+    /// its table would be invisible from every other angle.
+    var isTableResident: Bool {
+        if case .resident = storage { return true }
+        return false
+    }
 
     // MARK: - Hashable
 
@@ -47,7 +76,7 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
             floats.append(1.0)
         }
         let table = floats.withUnsafeBufferPointer { Data(buffer: $0) }
-        self.tableData = table
+        self.storage = .resident(table)
         self.swatches = Self.referencePatches.map { Self.sample(table: floats, size: size, at: $0) }
         // The table has to be built before the ID, because the ID is made from it.
         self.id = sourceURL?.path ?? Self.derivedID(name: name, table: table)
@@ -92,14 +121,24 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
         }
         self.name = cleaned
 
+        let (lutSize, floats) = try Self.readTable(from: url)
+        self.size = lutSize
+        // The table is read in full here — it has to be, to validate the file and compute the
+        // swatches — and then dropped. See `Storage`.
+        self.storage = .file
+        self.swatches = Self.referencePatches.map { Self.sample(table: floats, size: lutSize, at: $0) }
+    }
+
+    /// Read and normalize a `.cube` file: its size, and its table as RGBA float32, red fastest.
+    /// The one definition of what a file-backed LUT's table is, used at scan time and at every
+    /// later re-read.
+    private static func readTable(from url: URL) throws -> (size: Int, floats: [Float]) {
         // Bytes, not a `String`: see `CubeParser` for why, and for the grammar it keeps.
         let parsed = try CubeParser.parse(try Data(contentsOf: url))
         let lutSize = parsed.size
         let expected = lutSize * lutSize * lutSize
         var domainMin = parsed.domainMin
         let domainMax = parsed.domainMax
-
-        self.size = lutSize
 
         // Build Core Image color cube data: RGBA float32, R varies fastest.
         // .cube format: R fastest, G middle, B slowest — same as Core Image expects.
@@ -125,10 +164,20 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
             floats.append(1.0) // alpha
         }
 
-        self.tableData = floats.withUnsafeBufferPointer { buffer in
-            Data(buffer: buffer)
+        return (lutSize, floats)
+    }
+
+    /// The table, from memory or re-read from the file. `nil` when the file can no longer be read,
+    /// or no longer has the size it was scanned at — a cube of a different size under the same
+    /// identity is not this LUT any more.
+    private var tableData: Data? {
+        switch storage {
+        case .resident(let data):
+            return data
+        case .file:
+            guard let table = try? Self.readTable(from: url), table.size == size else { return nil }
+            return table.floats.withUnsafeBufferPointer { Data(buffer: $0) }
         }
-        self.swatches = Self.referencePatches.map { Self.sample(table: floats, size: lutSize, at: $0) }
     }
 
     // MARK: - Sampling
@@ -146,9 +195,11 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
     ]
 
     /// Look one colour up, trilinearly — the same interpolation `CIColorCube` does on the GPU,
-    /// on the CPU, for a handful of samples. Reads the table in place; no copy.
+    /// on the CPU, for a handful of samples. A file-backed LUT re-reads its file for this, so it is
+    /// for tests and one-off lookups, not loops; with no readable table the colour passes through.
     func sample(_ color: SIMD3<Float>) -> SIMD3<Float> {
-        tableData.withUnsafeBytes { raw in
+        guard let table = tableData else { return color }
+        return table.withUnsafeBytes { raw in
             Self.sample(table: raw.bindMemory(to: Float.self), size: size, at: color)
         }
     }
@@ -186,8 +237,9 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
     /// Exists for tests: rendering through Core Image clamps NaN to 0, so a
     /// corrupt table is invisible from the output side and has to be inspected
     /// directly.
+    /// Empty when a file-backed LUT's file can no longer be read.
     var tableFloats: [Float] {
-        tableData.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        tableData.map { data in data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } } ?? []
     }
 
     // MARK: - Core Image Filter
@@ -197,10 +249,14 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
     /// `space` is the **LUT interpolation space** — one half of the colour seam. It must stay in
     /// lockstep with the output encoding space; both default to `WorkingSpace.current` so they cannot
     /// drift apart. See `WorkingSpace`.
+    ///
+    /// For a file-backed LUT this is where the table is read (see `Storage`), so it returns `nil` if
+    /// the file has gone or changed size since the scan, and the caller renders ungraded.
     func makeFilter(space: WorkingSpace = .current) -> CIFilter? {
-        guard let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return nil }
+        guard let table = tableData,
+              let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return nil }
         filter.setValue(size, forKey: "inputCubeDimension")
-        filter.setValue(tableData as NSData, forKey: "inputCubeData")
+        filter.setValue(table as NSData, forKey: "inputCubeData")
         filter.setValue(space.cgColorSpace, forKey: "inputColorSpace")
         return filter
     }
