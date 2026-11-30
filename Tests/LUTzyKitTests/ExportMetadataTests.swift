@@ -3,12 +3,12 @@ import ImageIO
 import CoreGraphics
 @testable import LUTzyKit
 
-/// `ExportMetadata`: an export carries the source photo's EXIF/TIFF/GPS onto the encoded file.
+/// `ExportMetadata`: which of the source photo's EXIF/TIFF/GPS an export writes.
 ///
 /// Every encoded file here comes from the real `RenderEngine`, not a hand-made `CGImageDestination`
-/// fixture. What the merge has to cope with is whatever Core Image's encoders actually write, and a
-/// fixture that differs from production in the field under test is how this repo has shipped green
-/// tests over real bugs before (`CODE_REVIEW.md` §2).
+/// fixture. What matters is what Core Image's encoders actually write — and a fixture that differed
+/// from production in exactly that is how the first version of this change went wrong: it assumed
+/// the encoders wrote no metadata, and they write plenty.
 @MainActor
 final class ExportMetadataTests: TempDirectoryTestCase {
 
@@ -29,10 +29,13 @@ final class ExportMetadataTests: TempDirectoryTestCase {
         return ImageSource(url: url, nativeExtent: CGSize(width: 48, height: 64))
     }
 
-    private func encode(_ source: ImageSource, as format: ExportFormat) async throws -> Data {
+    private func encode(
+        _ source: ImageSource, as format: ExportFormat,
+        metadata: ExportMetadata.Policy = .fromSource(removingLocation: false)
+    ) async throws -> Data {
         try await RenderEngine().encode(
             source: source, document: EditDocument(), lut: nil,
-            scale: .full, format: format, quality: 0.9, space: .current
+            scale: .full, format: format, quality: 0.9, space: .current, metadata: metadata
         )
     }
 
@@ -49,97 +52,138 @@ final class ExportMetadataTests: TempDirectoryTestCase {
         properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
     }
 
+    private func gps(_ properties: [CFString: Any]) -> [CFString: Any] {
+        properties[kCGImagePropertyGPSDictionary] as? [CFString: Any] ?? [:]
+    }
+
     // MARK: - What is carried
 
-    /// The defect this closes: before, every export lost the capture date, camera and location.
-    /// Checked on the encoder output first, so the test cannot pass because Core Image started
-    /// carrying metadata on its own.
     func testEveryFormatCarriesTheCaptureDateCameraAndLocation() async throws {
         let source = try makeTaggedSource()
         for format in ExportFormat.allCases {
-            let encoded = try await encode(source, as: format)
-            XCTAssertNil(exif(try properties(of: encoded))[kCGImagePropertyExifDateTimeOriginal],
-                         "\(format): the encoder alone writes no capture date — otherwise this test proves nothing")
-
-            let merged = ExportMetadata.merging(from: source.backing, into: encoded)
-            let props = try properties(of: merged)
-
+            let props = try properties(of: try await encode(source, as: format))
             XCTAssertEqual(exif(props)[kCGImagePropertyExifDateTimeOriginal] as? String, Self.captureDate, "\(format)")
             XCTAssertEqual(tiff(props)[kCGImagePropertyTIFFMake] as? String, Self.make, "\(format)")
-            let gps = props[kCGImagePropertyGPSDictionary] as? [CFString: Any]
-            XCTAssertEqual(gps?[kCGImagePropertyGPSLatitudeRef] as? String, "N", "\(format): location is kept by default")
+            XCTAssertEqual(gps(props)[kCGImagePropertyGPSLatitudeRef] as? String, "N", "\(format): location is kept by default")
         }
     }
 
-    /// The pixels are already upright — every decode applies orientation — so the source's
-    /// `Orientation = 6` must not come across, or viewers rotate the export a second time.
-    func testTheSourcesOrientationAndPixelSizeAreNotCarried() async throws {
+    /// **The policy is what the encoder writes, not an addition to it.** Core Image's encoders write
+    /// whatever is in the image's `properties`, which the decode filled from the file — so this is
+    /// the check that matters: with metadata off, nothing comes through. The first version of this
+    /// change merged metadata onto the encoded bytes afterwards, and CI showed the encoder had
+    /// already written the date, the camera and the GPS position on its own.
+    func testMetadataOffWritesNoneOfIt() async throws {
         let source = try makeTaggedSource()
         for format in ExportFormat.allCases {
-            let merged = ExportMetadata.merging(from: source.backing, into: try await encode(source, as: format))
-            let props = try properties(of: merged)
-
-            let orientation = props[kCGImagePropertyOrientation] as? Int ?? tiff(props)[kCGImagePropertyTIFFOrientation] as? Int ?? 1
-            XCTAssertEqual(orientation, 1, "\(format): an upright export must not carry the source's rotation")
-            XCTAssertEqual(props[kCGImagePropertyPixelWidth] as? Int, 48, "\(format)")
-            XCTAssertEqual(props[kCGImagePropertyPixelHeight] as? Int, 64, "\(format)")
-            if let width = exif(props)[kCGImagePropertyExifPixelXDimension] as? Int {
-                XCTAssertEqual(width, 48, "\(format): an EXIF pixel width, if any, describes the export, not the source")
-            }
-
-            let decoded = try Pixels.decode(merged)
-            XCTAssertEqual([decoded.width, decoded.height], [48, 64], "\(format): decodes upright")
+            let props = try properties(of: try await encode(source, as: format, metadata: .none))
+            XCTAssertNil(exif(props)[kCGImagePropertyExifDateTimeOriginal], "\(format)")
+            XCTAssertNil(tiff(props)[kCGImagePropertyTIFFMake], "\(format)")
+            XCTAssertNil(gps(props)[kCGImagePropertyGPSLatitude], "\(format)")
         }
     }
 
     func testRemovingLocationDropsTheGPSAndKeepsTheRest() async throws {
         let source = try makeTaggedSource()
-        let merged = ExportMetadata.merging(from: source.backing, into: try await encode(source, as: .jpeg),
-                                            removingLocation: true)
-        let props = try properties(of: merged)
+        for format in ExportFormat.allCases {
+            let props = try properties(of: try await encode(source, as: format,
+                                                            metadata: .fromSource(removingLocation: true)))
+            XCTAssertNil(gps(props)[kCGImagePropertyGPSLatitude], "\(format)")
+            XCTAssertNil(gps(props)[kCGImagePropertyGPSLongitude], "\(format)")
+            XCTAssertEqual(exif(props)[kCGImagePropertyExifDateTimeOriginal] as? String, Self.captureDate,
+                           "\(format): removing the location must not remove everything else")
+        }
+    }
 
-        let gps = props[kCGImagePropertyGPSDictionary] as? [CFString: Any] ?? [:]
-        XCTAssertNil(gps[kCGImagePropertyGPSLatitude])
-        XCTAssertNil(gps[kCGImagePropertyGPSLongitude])
-        XCTAssertEqual(exif(props)[kCGImagePropertyExifDateTimeOriginal] as? String, Self.captureDate,
-                       "removing the location must not remove everything else")
+    /// The defect that was really there: tags describing the *source file* came across unchanged.
+    /// Before, this export — upright at 48×64 — claimed an EXIF pixel width of 64.
+    func testTheSourcesOrientationAndPixelSizeAreNotCarried() async throws {
+        let source = try makeTaggedSource()
+        for format in ExportFormat.allCases {
+            let data = try await encode(source, as: format)
+            let props = try properties(of: data)
+
+            let orientation = props[kCGImagePropertyOrientation] as? Int
+                ?? tiff(props)[kCGImagePropertyTIFFOrientation] as? Int ?? 1
+            XCTAssertEqual(orientation, 1, "\(format): an upright export must not carry the source's rotation")
+            XCTAssertEqual(props[kCGImagePropertyPixelWidth] as? Int, 48, "\(format)")
+            XCTAssertEqual(props[kCGImagePropertyPixelHeight] as? Int, 64, "\(format)")
+            if let width = exif(props)[kCGImagePropertyExifPixelXDimension] as? Int {
+                XCTAssertEqual(width, 48, "\(format): the EXIF pixel width describes the export, not the source")
+            }
+            if let height = exif(props)[kCGImagePropertyExifPixelYDimension] as? Int {
+                XCTAssertEqual(height, 64, "\(format)")
+            }
+
+            let decoded = try Pixels.decode(data)
+            XCTAssertEqual([decoded.width, decoded.height], [48, 64], "\(format): decodes upright")
+        }
+    }
+
+    // MARK: - The filter itself
+
+    /// Pure, so the rules are pinned without an encoder in the way.
+    func testTheFilterKeepsThePhotographAndDropsTheFile() {
+        let input: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyPixelWidth: 64,
+            kCGImagePropertyProfileName: "Camera RGB",
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: Self.captureDate,
+                kCGImagePropertyExifColorSpace: 1,
+                kCGImagePropertyExifPixelXDimension: 64,
+            ] as [CFString: Any],
+            kCGImagePropertyTIFFDictionary: [
+                kCGImagePropertyTIFFMake: Self.make,
+                kCGImagePropertyTIFFOrientation: 6,
+            ] as [CFString: Any],
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 47.5] as [CFString: Any],
+        ]
+        let size = CGSize(width: 48, height: 64)
+
+        let kept = ExportMetadata.filtered(input, removingLocation: false, pixelSize: size)
+        XCTAssertEqual(Set(kept.keys), [kCGImagePropertyExifDictionary as String,
+                                        kCGImagePropertyTIFFDictionary as String,
+                                        kCGImagePropertyGPSDictionary as String],
+                       "only the metadata dictionaries; top-level keys describe the source file")
+        let exif = kept[kCGImagePropertyExifDictionary as String] as? [CFString: Any] ?? [:]
+        XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, Self.captureDate)
+        XCTAssertNil(exif[kCGImagePropertyExifColorSpace])
+        XCTAssertEqual(exif[kCGImagePropertyExifPixelXDimension] as? Int, 48)
+        XCTAssertEqual(exif[kCGImagePropertyExifPixelYDimension] as? Int, 64)
+        let tiff = kept[kCGImagePropertyTIFFDictionary as String] as? [CFString: Any] ?? [:]
+        XCTAssertEqual(tiff[kCGImagePropertyTIFFMake] as? String, Self.make)
+        XCTAssertNil(tiff[kCGImagePropertyTIFFOrientation])
+
+        let withoutLocation = ExportMetadata.filtered(input, removingLocation: true, pixelSize: size)
+        XCTAssertNil(withoutLocation[kCGImagePropertyGPSDictionary as String])
+        XCTAssertNotNil(withoutLocation[kCGImagePropertyExifDictionary as String])
     }
 
     // MARK: - What is not changed
 
-    /// The merge rewrites metadata only. A JPEG re-encoded on the way would be compressed twice —
-    /// the user chose one quality, not two — and its pixels would no longer match the engine's.
-    func testAJPEGsPixelsAreNotReencoded() async throws {
+    /// Metadata is not pixels: the same render with and without it decodes identically, and the
+    /// working space's colour profile is embedded either way.
+    func testMetadataChangesNeitherThePixelsNorTheColorProfile() async throws {
         let source = try makeTaggedSource()
-        let encoded = try await encode(source, as: .jpeg)
-        let merged = ExportMetadata.merging(from: source.backing, into: encoded)
-
-        XCTAssertNotEqual(merged, encoded, "the metadata did change")
-        XCTAssertEqual(try Pixels.bytes(of: try Pixels.decode(merged)),
-                       try Pixels.bytes(of: try Pixels.decode(encoded)),
-                       "identical pixels: the compressed image data was copied, not re-encoded")
-    }
-
-    /// The ICC profile belongs to the export (its working space), not to the source.
-    func testTheExportsColorProfileIsKept() async throws {
-        let source = try makeTaggedSource()
-        for format in ExportFormat.allCases {
-            let encoded = try await encode(source, as: format)
-            let merged = ExportMetadata.merging(from: source.backing, into: encoded)
-            XCTAssertEqual(try properties(of: merged)[kCGImagePropertyProfileName] as? String,
-                           try properties(of: encoded)[kCGImagePropertyProfileName] as? String, "\(format)")
+        for format in [ExportFormat.png, .tiff] {
+            let with = try await encode(source, as: format)
+            let without = try await encode(source, as: format, metadata: .none)
+            XCTAssertEqual(try Pixels.bytes(of: try Pixels.decode(with)),
+                           try Pixels.bytes(of: try Pixels.decode(without)), "\(format)")
+            XCTAssertEqual(try properties(of: with)[kCGImagePropertyProfileName] as? String,
+                           try properties(of: without)[kCGImagePropertyProfileName] as? String, "\(format)")
         }
     }
 
-    /// Never fails an export: a source that cannot be read, or bytes that are not an image, come
-    /// back exactly as they went in.
-    func testAnythingUnreadableReturnsTheEncodedBytesUnchanged() async throws {
-        let encoded = try await encode(try makeTaggedSource(), as: .png)
+    /// Never fails an export: a source whose metadata cannot be read exports without it.
+    func testAnUnreadableSourceContributesNoMetadata() {
         let missing = ImageSource.Backing.url(tempDirectory.appendingPathComponent("gone.jpg"))
-        XCTAssertEqual(ExportMetadata.merging(from: missing, into: encoded), encoded)
-
-        let notAnImage = Data("not an image".utf8)
-        XCTAssertEqual(ExportMetadata.merging(from: try makeTaggedSource().backing, into: notAnImage), notAnImage)
+        XCTAssertTrue(ExportMetadata.properties(for: missing, policy: .fromSource(removingLocation: false),
+                                                pixelSize: CGSize(width: 1, height: 1)).isEmpty)
+        XCTAssertTrue(ExportMetadata.properties(for: .data(Data("not an image".utf8)),
+                                                policy: .fromSource(removingLocation: false),
+                                                pixelSize: CGSize(width: 1, height: 1)).isEmpty)
     }
 
     // MARK: - Through the coordinator
@@ -179,7 +223,7 @@ final class ExportMetadataTests: TempDirectoryTestCase {
 
         defaults.set(false, forKey: AppPreference.exportIncludesMetadata)
         let none = try properties(of: try Data(contentsOf: try await export(source, named: "b.jpg")))
-        XCTAssertNil(exif(none)[kCGImagePropertyExifDateTimeOriginal], "metadata off writes the encoder's bytes as they were")
+        XCTAssertNil(exif(none)[kCGImagePropertyExifDateTimeOriginal], "metadata off writes none of it")
     }
 
     func testTheMetadataDefaultsAreOnWithLocationKept() {

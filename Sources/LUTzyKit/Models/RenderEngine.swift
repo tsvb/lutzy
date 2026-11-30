@@ -33,6 +33,10 @@ protocol RenderEngining: Sendable {
     /// Returns `Data` for the caller to write, rather than taking a URL. File I/O is not the GPU's
     /// business, and keeping it out means the actor never touches the sandbox, the security-scoped
     /// bookmark, or a partially-written file.
+    ///
+    /// `metadata` decides which of the source's EXIF/TIFF/GPS/IPTC the file carries — see
+    /// `ExportMetadata`. A requirement, not a default: an export path that forgot it would silently
+    /// carry location the user asked to remove.
     func encode(
         source: ImageSource,
         document: EditDocument,
@@ -40,7 +44,8 @@ protocol RenderEngining: Sendable {
         scale: RenderScale,
         format: ExportFormat,
         quality: CGFloat,
-        space: WorkingSpace
+        space: WorkingSpace,
+        metadata: ExportMetadata.Policy
     ) async throws -> Data
 
     /// Tally `document` over `source` into a 256-bin per-channel histogram.
@@ -192,14 +197,20 @@ actor RenderEngine: RenderEngining {
         scale: RenderScale = .full,
         format: ExportFormat,
         quality: CGFloat = 0.95,
-        space: WorkingSpace = .current
+        space: WorkingSpace = .current,
+        metadata: ExportMetadata.Policy = .fromSource(removingLocation: false)
     ) throws -> Data {
-        guard let image = buildImage(source, document, lut, scale, space) else {
+        guard let graded = buildImage(source, document, lut, scale, space) else {
             throw ImageError.processingFailed
         }
-        guard image.extent.isRasterizable else {
+        guard graded.extent.isRasterizable else {
             throw ImageError.processingFailed
         }
+        // The encoders write whatever is in `properties`. Replace it outright, so the file carries
+        // what the policy says and not whatever happened to survive the filter graph.
+        let image = graded.settingProperties(ExportMetadata.properties(
+            for: source.backing, policy: metadata, pixelSize: graded.extent.integral.size
+        ))
         let colorSpace = space.cgColorSpace
 
         switch format {

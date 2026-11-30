@@ -58,9 +58,9 @@ struct ExportOptions: Equatable, Sendable {
         )
     }
 
-    /// What to carry onto the export, or `nil` for nothing — the argument `ExportCoordinator.write` takes.
-    func metadataSource(for source: ImageSource) -> ImageSource.Backing? {
-        includesMetadata ? source.backing : nil
+    /// The metadata policy these options ask the engine for.
+    var metadataPolicy: ExportMetadata.Policy {
+        includesMetadata ? .fromSource(removingLocation: removesLocation) : .none
     }
 
     /// The render scale these options ask for.

@@ -510,7 +510,7 @@ final class RenderEngineTests: TempDirectoryTestCase {
         _ = try await boxed.encode(
             source: ImageSource(url: URL(fileURLWithPath: "/nowhere.png"), nativeExtent: .zero),
             document: document, lut: lut, scale: .full,
-            format: .jpeg, quality: 0.9, space: .sRGB
+            format: .jpeg, quality: 0.9, space: .sRGB, metadata: .none
         )
 
         // And it recorded what was asked for — the reason a fake beats a stub.

@@ -156,10 +156,10 @@ final class ExportCoordinator {
             do {
                 let data = try await engine.encode(
                     source: source, document: document, lut: lut, scale: options.scale,
-                    format: format, quality: CGFloat(options.jpegQuality), space: .current
+                    format: format, quality: CGFloat(options.jpegQuality), space: .current,
+                    metadata: options.metadataPolicy
                 )
-                try await Self.write(data, to: url, metadataFrom: options.metadataSource(for: source),
-                                     removingLocation: options.removesLocation)
+                try await Self.write(data, to: url)
                 self.isExporting = false
                 self.finish("Exported: \(url.lastPathComponent)", revealing: url)
             } catch {
@@ -235,10 +235,10 @@ final class ExportCoordinator {
                 do {
                     let data = try await engine.encode(
                         source: source, document: document, lut: lut, scale: options.scale,
-                        format: fmt, quality: CGFloat(options.jpegQuality), space: .current
+                        format: fmt, quality: CGFloat(options.jpegQuality), space: .current,
+                        metadata: options.metadataPolicy
                     )
-                    try await Self.write(data, to: dest, metadataFrom: options.metadataSource(for: source),
-                                         removingLocation: options.removesLocation)
+                    try await Self.write(data, to: dest)
                     exported += 1
                 } catch {
                     failed += 1
@@ -281,22 +281,8 @@ final class ExportCoordinator {
     /// detached task — but a full-resolution 16-bit TIFF is hundreds of megabytes, and handing that
     /// to the main thread would stutter the window for exactly as long as the disk takes. `Data` and
     /// `URL` are `Sendable`, so getting it off costs nothing.
-    ///
-    /// The source's metadata is merged in on the same detached task (`ExportMetadata`): it reads the
-    /// source file and rewrites the encoded bytes, which is I/O the main thread should not wait on
-    /// either. `nil` writes the encoded bytes as they are.
-    private static func write(
-        _ data: Data,
-        to url: URL,
-        metadataFrom source: ImageSource.Backing?,
-        removingLocation: Bool
-    ) async throws {
-        try await Task.detached(priority: .userInitiated) {
-            let output = source.map {
-                ExportMetadata.merging(from: $0, into: data, removingLocation: removingLocation)
-            } ?? data
-            try output.write(to: url)
-        }.value
+    private static func write(_ data: Data, to url: URL) async throws {
+        try await Task.detached(priority: .userInitiated) { try data.write(to: url) }.value
     }
 
     /// How to reproduce a batch item, as an `ImageSource`.

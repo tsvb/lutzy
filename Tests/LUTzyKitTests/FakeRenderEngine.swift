@@ -70,6 +70,8 @@ actor FakeRenderEngine: RenderEngining {
         var source: ImageSource?
         /// The encoder quality an export asked for; `nil` for renders that have none.
         var quality: CGFloat? = nil
+        /// The metadata policy an export asked for; `nil` for renders that have none.
+        var metadata: ExportMetadata.Policy? = nil
     }
 
     /// Swap in a failure to exercise the caller's error path.
@@ -106,11 +108,12 @@ actor FakeRenderEngine: RenderEngining {
         scale: RenderScale,
         format: ExportFormat,
         quality: CGFloat,
-        space: WorkingSpace
+        space: WorkingSpace,
+        metadata: ExportMetadata.Policy = .fromSource(removingLocation: false)
     ) throws -> Data {
         encodeRequests.append(Request(
             document: document, lutID: lut?.lutID, scale: scale, space: space, format: format,
-            source: source, quality: quality
+            source: source, quality: quality, metadata: metadata
         ))
         if shouldFailEncode { throw ImageError.exportFailed }
         return Data("fake-\(format.rawValue)".utf8)

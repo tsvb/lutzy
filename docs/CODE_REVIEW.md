@@ -418,14 +418,17 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   metadata cannot be injected through `CIImageRepresentationOption` — it needs `CGImageDestination`.
   **[partly fixed]** (11/2026): quality and an optional long-edge size are in Settings
   (`ExportOptions`), and Export All shows progress and can be cancelled. **Metadata is still open.**
-  **[fixed]** (11/2026): `ExportMetadata` merges the source's EXIF/TIFF/GPS/IPTC onto the encoded
-  bytes with `CGImageDestinationCopyImageSource`, so a JPEG's compressed data is copied rather than
-  encoded twice (`ExportMetadataTests.testAJPEGsPixelsAreNotReencoded`). Orientation, pixel size and
-  `exif:ColorSpace` are dropped, because they describe the source file: the pixels are already
-  upright, and the embedded profile is the working space's. **The "no ICC" half of this entry was
-  wrong**: Core Image's encoders embed the working space's profile and always have; what was missing
-  was metadata. Settings can drop GPS or all metadata; both default to keeping it. A failure in the
-  merge writes the encoder's bytes unchanged — never a failed export.
+  **[fixed]** (11/2026), **and the entry was wrong on both halves.** Core Image's encoders embed the
+  working space's ICC profile, and they *do* write EXIF/TIFF/GPS — whatever is in the encoded
+  `CIImage`'s `properties`, which the decode fills from the file. The first attempt at this fix
+  assumed otherwise and merged metadata onto the bytes afterwards; CI showed the encoder had already
+  written it. What was really wrong was that the metadata was uncontrolled: source-file tags came
+  across unchanged (an upright 48×64 export of an `Orientation = 6` JPEG claimed an EXIF width of 64),
+  and nothing could leave the location out. `RenderEngine.encode` now replaces the image's
+  properties with `ExportMetadata.properties(for:policy:pixelSize:)` before encoding: the
+  EXIF/ExifAux/TIFF/GPS/IPTC dictionaries only, orientation and `ColorSpace` dropped, EXIF pixel size
+  set to the export's. Settings can drop GPS or all metadata
+  (`ExportMetadataTests.testMetadataOffWritesNoneOfIt`); both default to keeping it.
 - Phase 2 — non-destructive pipeline, RAW develop controls, undo, per-image edits — was unbuilt at the
   time of this review. **[partly fixed]** since: Steps 0–10b shipped the first two. `EditDocument` is
   the look state, `RenderPipeline`/`RenderEngine` render the preview and both export paths from it,
