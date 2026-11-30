@@ -114,7 +114,8 @@ enum Fixtures {
         in directory: URL,
         exif: [CFString: Any] = [:],
         tiff: [CFString: Any] = [:],
-        gps: [CFString: Any] = [:]
+        gps: [CFString: Any] = [:],
+        orientation: Int? = nil
     ) throws -> URL {
         let url = directory.appendingPathComponent(name)
         let image = try makeCGImage(width: 64, height: 48)
@@ -126,6 +127,14 @@ enum Fixtures {
         if !exif.isEmpty { properties[kCGImagePropertyExifDictionary] = exif }
         if !tiff.isEmpty { properties[kCGImagePropertyTIFFDictionary] = tiff }
         if !gps.isEmpty { properties[kCGImagePropertyGPSDictionary] = gps }
+        if let orientation {
+            // Both places, as the orientation fixture above does: the top-level key is what
+            // ImageIO's writer reads, the TIFF entry is what the file then carries.
+            properties[kCGImagePropertyOrientation] = orientation
+            var tiffDictionary = tiff
+            tiffDictionary[kCGImagePropertyTIFFOrientation] = orientation
+            properties[kCGImagePropertyTIFFDictionary] = tiffDictionary
+        }
         CGImageDestinationAddImage(dest, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw FixtureError.cannotWriteImage }
         return url

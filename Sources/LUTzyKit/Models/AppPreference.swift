@@ -23,6 +23,10 @@ enum AppPreference {
     static let exportJPEGQuality = "lutzy.exportJPEGQuality"
     /// `ExportOptions.maxLongEdge` in pixels; 0 or absent means full resolution.
     static let exportMaxLongEdge = "lutzy.exportMaxLongEdge"
+    /// Whether exports carry the source's EXIF/TIFF/GPS/IPTC metadata. Default `true`.
+    static let exportIncludesMetadata = "lutzy.exportIncludesMetadata"
+    /// Whether exports drop GPS location even when metadata is carried. Default `false`.
+    static let exportRemovesLocation = "lutzy.exportRemovesLocation"
     /// Whether the launch-time release check runs. Default `true`. Read live by `UpdateCoordinator`.
     static let automaticUpdateChecks = "lutzy.automaticUpdateChecks"
     /// `Date` of the last completed release check, automatic or manual.

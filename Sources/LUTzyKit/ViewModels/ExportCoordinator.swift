@@ -156,7 +156,8 @@ final class ExportCoordinator {
             do {
                 let data = try await engine.encode(
                     source: source, document: document, lut: lut, scale: options.scale,
-                    format: format, quality: CGFloat(options.jpegQuality), space: .current
+                    format: format, quality: CGFloat(options.jpegQuality), space: .current,
+                    metadata: options.metadataPolicy
                 )
                 try await Self.write(data, to: url)
                 self.isExporting = false
@@ -234,7 +235,8 @@ final class ExportCoordinator {
                 do {
                     let data = try await engine.encode(
                         source: source, document: document, lut: lut, scale: options.scale,
-                        format: fmt, quality: CGFloat(options.jpegQuality), space: .current
+                        format: fmt, quality: CGFloat(options.jpegQuality), space: .current,
+                        metadata: options.metadataPolicy
                     )
                     try await Self.write(data, to: dest)
                     exported += 1
