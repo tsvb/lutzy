@@ -329,9 +329,9 @@ codebase — which is precisely the claim that was silently false for three week
 
 ## 2. Stubbed, incomplete, and dead
 
-**[open]** unless noted. What is genuinely still open here is **feature work, not drift**: no UI for
-`RecipeExtractor.Options` (cube size is effectively hardcoded at 33), export quality hardcoded at 0.95
-with no EXIF/ICC survival, and Phase 2's undo and per-image edits, which are Step 11. Everything in
+**[open]** unless noted. What is genuinely still open here is **feature work, not drift**: no
+EXIF/ICC survival on export, and Phase 2's undo and per-image edits, which are Step 11. (Cube size
+and export quality, once on this list, now have UI.) Everything in
 this section that was a *defect* or a *stale claim* is marked fixed below.
 
 - ~~**No tests, anywhere.**~~ **[fixed]** — the package is now split into `LUTzyKit` plus a thin `@main`
@@ -369,7 +369,10 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   (0, 0) — the expected result — and turns yellow with a hint beyond ±1 px, one pixel of play because
   the search is integer-pixel and a ±1 result on a real pair is rounding, not a crop difference.
 - `RecipeExtractor.Options` — cube size, sample counts, edge threshold, search radius, and now working
-  resolution — has no UI. Cube size is effectively hardcoded at 33.
+  resolution — has no UI. Cube size is effectively hardcoded at 33. **[partly fixed]** (11/2026): the
+  Derive sheet picks 17³, 33³ or 65³ (`Options.cubeSizeChoices`), default 33, pinned by
+  `DeriveCoordinatorTests.testTheChosenCubeSizeReachesTheExtractorOptions`. The rest stay tuning
+  knobs on purpose — none is a choice a user can make better than the default.
 - Unused API. **[fixed]**, and one entry was wrong. `ImageMetadata.hasCameraInfo`,
   `ImageMetadata.isEmpty` and `HistogramData.Channel`'s `CaseIterable` conformance had no caller in
   either target and are removed — `InfoInspectorView` asks `metadata.sections.isEmpty` directly, which
@@ -384,7 +387,15 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   **[partly fixed]** — a cancelled derive no longer writes one; a completed one is still kept
   deliberately (so the sheet can be reopened) and left to the OS temp sweep. **Phase 2 Step 9 did not
   change this**, deliberately: it changed what *names* a derived LUT (a content hash, no longer the
-  temp path) and left the file bookkeeping exactly as it was. Still `[partly fixed]`.
+  temp path) and left the file bookkeeping exactly as it was.
+  **[fixed]** (11/2026): each derive writes into its own folder under a dedicated `LUTzy Derived`
+  temp root. The folder is removed when a new derive starts, when the coordinator is released (its
+  window closes), and — because ⌘Q deallocates nothing — by an age-gated sweep on the next launch,
+  which leaves anything under a day old in case a second LUTzy process owns it. The per-derive folder
+  also closes a quieter bug: two windows deriving the same pair at the same size wrote the same
+  temp path, so one could delete or overwrite the other's unsaved result. Pinned by
+  `DeriveCoordinatorTests.testReleasingTheCoordinatorRemovesItsScratchFile` and
+  `testTheLaunchSweepRemovesOnlyStaleScratch`.
 - **A derived LUT never resolved, so a successful derive showed an ungraded preview.** **[fixed]** in
   Phase 2 Step 9 — `derive` named its result after the scratch temp file, so `LUTID.isDerived` read
   false and resolution fell through to a library lookup for a path no library contains. Measured

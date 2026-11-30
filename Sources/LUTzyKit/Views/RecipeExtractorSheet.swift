@@ -45,6 +45,17 @@ struct RecipeExtractorSheet: View {
                     LabeledContent("Name") {
                         TextField("", text: $name)
                     }
+                    Picker("Cube size", selection: Bindable(coordinator).cubeSize) {
+                        ForEach(RecipeExtractor.Options.cubeSizeChoices, id: \.self) { size in
+                            Text("\(size)³").tag(size)
+                        }
+                    }
+                    .disabled(coordinator.isDeriving)
+                } footer: {
+                    Text("33 suits most looks. 17 is smoother but coarser; 65 keeps finer color detail but fills more of the cube by interpolation.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if coordinator.isDeriving {

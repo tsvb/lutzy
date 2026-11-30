@@ -24,6 +24,9 @@ final class DeriveCoordinator {
     private(set) var stage: String = ""
     private(set) var derivedLUT: CubeLUT?
     private(set) var report: RecipeReport?
+    /// Edge length of the cube the next derive builds. Bound to the sheet's picker; read when a
+    /// derive starts, so changing it mid-derive affects only the next one.
+    var cubeSize: Int = RecipeExtractor.Options().cubeSize
 
     @ObservationIgnored var onStatus: ((String) -> Void)?
     @ObservationIgnored var onError: ((String) -> Void)?
@@ -35,9 +38,23 @@ final class DeriveCoordinator {
     @ObservationIgnored var onSaved: ((URL) -> Void)?
 
     /// The in-memory cube serialized to a temp .cube, so saving later is a
-    /// single `FileManager.copy`. Cleared when a new derive starts.
+    /// single `FileManager.copy`. Removed when a new derive starts and when
+    /// this coordinator is released.
+    ///
+    /// `@ObservationIgnored` for the reason `ImageCollection.scopedURL` gives: `deinit` reads it,
+    /// and `deinit` is `nonisolated`.
     @ObservationIgnored private var scratchURL: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
+
+    init() {
+        _ = Self.launchSweep
+    }
+
+    deinit {
+        if let scratchURL {
+            Self.removeScratch(at: scratchURL)
+        }
+    }
 
     // MARK: - Sheet
 
@@ -51,7 +68,9 @@ final class DeriveCoordinator {
     ///
     /// A *finished* result is kept: the user may re-open the sheet to inspect
     /// the report or save the LUT. The scratch file is cleaned up when a new
-    /// derive starts.
+    /// derive starts, when this coordinator is released (its window closes),
+    /// and — for a process that quit without releasing it — by the next
+    /// launch's `sweepStaleScratch`.
     func dismiss() {
         isSheetPresented = false
         guard isDeriving else { return }
@@ -103,9 +122,11 @@ final class DeriveCoordinator {
         report = nil
         onStatus?("Deriving recipe…")
 
+        let options = extractorOptions
+
         // Clean up any previous scratch file.
         if let previous = scratchURL {
-            try? FileManager.default.removeItem(at: previous)
+            Self.removeScratch(at: previous)
             scratchURL = nil
         }
 
@@ -114,6 +135,7 @@ final class DeriveCoordinator {
                 let result = try RecipeExtractor.derive(
                     rawURL: rawURL,
                     jpgURL: jpgURL,
+                    options: options,
                     progress: { progress, stage in
                         Task { @MainActor in
                             self.progress = progress
@@ -124,8 +146,7 @@ final class DeriveCoordinator {
                 )
 
                 let name = Self.derivedName(forJPG: jpgURL, size: result.size)
-                let scratch = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("\(name).cube")
+                let scratch = try Self.makeScratchURL(name: name)
                 try CubeLUT.write(cube: result.cube, size: result.size, title: name, to: scratch)
 
                 let lut = Self.makeDerivedLUT(cube: result.cube, size: result.size, name: name)
@@ -154,6 +175,71 @@ final class DeriveCoordinator {
                 }
             }
         }
+    }
+
+    /// What `derive` hands the extractor: the defaults, with the user's cube size. Split out so
+    /// the wiring is testable without a RAW. Off-list sizes (the property is settable from code)
+    /// fall back to the default rather than reaching the extractor.
+    var extractorOptions: RecipeExtractor.Options {
+        var options = RecipeExtractor.Options()
+        if RecipeExtractor.Options.cubeSizeChoices.contains(cubeSize) {
+            options.cubeSize = cubeSize
+        }
+        return options
+    }
+
+    // MARK: - Scratch files
+
+    /// Every scratch `.cube` lives under here, one fresh subfolder per derive.
+    ///
+    /// A dedicated root rather than the bare temp directory, so a sweep can never touch a file
+    /// LUTzy did not write. One subfolder per derive, so two windows deriving the same pair at the
+    /// same size cannot overwrite each other's scratch. The cube keeps its readable name inside it.
+    nonisolated static var scratchRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("LUTzy Derived", isDirectory: true)
+    }
+
+    /// A new, unique scratch location for a cube named `name`. Creates its folder.
+    nonisolated static func makeScratchURL(name: String, root: URL = scratchRoot) throws -> URL {
+        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("\(name).cube")
+    }
+
+    /// Remove a scratch cube. One made by `makeScratchURL` takes its per-derive folder with it;
+    /// anything else (the test seam accepts any URL) loses only the file itself, never its parent.
+    nonisolated static func removeScratch(at url: URL, root: URL = scratchRoot) {
+        let folder = url.deletingLastPathComponent()
+        let isOurs = folder.deletingLastPathComponent().resolvingSymlinksInPath().path
+            == root.resolvingSymlinksInPath().path
+        try? FileManager.default.removeItem(at: isOurs ? folder : url)
+    }
+
+    /// Remove scratch folders left behind by a process that quit before releasing its coordinator —
+    /// ⌘Q does not deallocate, so `deinit` alone leaves the last derive of every session on disk.
+    ///
+    /// Age-gated rather than wiping the root: a second LUTzy process (two `swift run`s) may hold a
+    /// live, unsaved derive there. A day comfortably outlasts any sheet anyone leaves open.
+    nonisolated static func sweepStaleScratch(
+        root: URL = scratchRoot, olderThan age: TimeInterval = 86_400, now: Date = Date()
+    ) {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.contentModificationDateKey]
+        ) else { return }
+        for entry in entries {
+            let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate ?? .distantPast
+            if now.timeIntervalSince(modified) > age {
+                try? fm.removeItem(at: entry)
+            }
+        }
+    }
+
+    /// Runs `sweepStaleScratch` once per process, off the main actor, the first time a
+    /// coordinator is made. A `static let` is lazily initialized exactly once, which is the guard.
+    private nonisolated static let launchSweep: Task<Void, Never> = Task.detached(priority: .utility) {
+        DeriveCoordinator.sweepStaleScratch()
     }
 
     // MARK: - Saving

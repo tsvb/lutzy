@@ -153,6 +153,110 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         XCTAssertNoThrow(try CubeLUT(url: destination))
     }
 
+    // MARK: - Cube size
+
+    /// The sheet's picker reaches the extractor. Until this existed the size was the `Options`
+    /// default with no way to change it, and nothing checked the default is one the sheet offers.
+    func testTheChosenCubeSizeReachesTheExtractorOptions() {
+        let coordinator = DeriveCoordinator()
+        XCTAssertEqual(coordinator.cubeSize, 33, "the default must not move: saved looks were all 33³")
+        XCTAssertTrue(RecipeExtractor.Options.cubeSizeChoices.contains(coordinator.cubeSize),
+                      "the default has to be one of the picker's choices, or the picker shows nothing selected")
+
+        for size in RecipeExtractor.Options.cubeSizeChoices {
+            coordinator.cubeSize = size
+            XCTAssertEqual(coordinator.extractorOptions.cubeSize, size)
+        }
+        XCTAssertEqual(coordinator.extractorOptions.workingLongEdge, RecipeExtractor.Options().workingLongEdge,
+                       "only the cube size is the user's; everything else stays at the defaults")
+    }
+
+    func testAnOffListCubeSizeFallsBackToTheDefault() {
+        let coordinator = DeriveCoordinator()
+        coordinator.cubeSize = 0
+        XCTAssertEqual(coordinator.extractorOptions.cubeSize, RecipeExtractor.Options().cubeSize)
+    }
+
+    // MARK: - Scratch lifecycle
+
+    /// Each derive gets its own folder under the root, so two windows deriving the same pair at the
+    /// same size — the same `derivedName` — cannot overwrite each other's scratch.
+    func testEachScratchURLIsUniqueAndLivesUnderTheRoot() throws {
+        let root = tempDirectory.appendingPathComponent("root", isDirectory: true)
+        let a = try DeriveCoordinator.makeScratchURL(name: "shot_recipe_33_Rec709", root: root)
+        let b = try DeriveCoordinator.makeScratchURL(name: "shot_recipe_33_Rec709", root: root)
+
+        XCTAssertNotEqual(a, b)
+        XCTAssertEqual(a.lastPathComponent, "shot_recipe_33_Rec709.cube", "the cube keeps its readable name")
+        for url in [a, b] {
+            XCTAssertEqual(url.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL,
+                           root.standardizedFileURL)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path),
+                          "the per-derive folder is created up front")
+        }
+    }
+
+    /// One of ours takes its per-derive folder with it. Anything else loses only the file: the test
+    /// seam accepts any URL, and deleting *its* parent would delete whatever directory held it.
+    func testRemovingScratchDeletesOnlyWhatLUTzyCreated() throws {
+        let root = tempDirectory.appendingPathComponent("root", isDirectory: true)
+        let ours = try DeriveCoordinator.makeScratchURL(name: "ours", root: root)
+        try CubeLUT.write(cube: [SIMD3<Float>](repeating: .zero, count: 8), size: 2, title: "ours", to: ours)
+
+        DeriveCoordinator.removeScratch(at: ours, root: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ours.deletingLastPathComponent().path),
+                       "the per-derive folder goes with the cube")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.path), "the root itself stays")
+
+        let foreign = tempDirectory.appendingPathComponent("foreign.cube")
+        let neighbour = tempDirectory.appendingPathComponent("neighbour.txt")
+        try Data().write(to: foreign)
+        try Data().write(to: neighbour)
+
+        DeriveCoordinator.removeScratch(at: foreign, root: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: foreign.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: neighbour.path),
+                      "a scratch URL outside the root must never take its parent directory with it")
+    }
+
+    /// Closing the window releases the coordinator, and an unsaved derive goes with it. Before,
+    /// every completed derive stayed in the temp directory until the OS swept it.
+    func testReleasingTheCoordinatorRemovesItsScratchFile() throws {
+        var scratch: URL?
+        do {
+            let coordinator = DeriveCoordinator()
+            scratch = try installScratchResult(on: coordinator)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(scratch).path))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(scratch).path),
+                       "deinit should remove the scratch .cube")
+    }
+
+    /// ⌘Q never deallocates, so the next launch sweeps what the last one left — but only what is
+    /// stale. A second running LUTzy may hold a fresh, unsaved derive under the same root.
+    func testTheLaunchSweepRemovesOnlyStaleScratch() throws {
+        let root = tempDirectory.appendingPathComponent("root", isDirectory: true)
+        let stale = try DeriveCoordinator.makeScratchURL(name: "stale", root: root).deletingLastPathComponent()
+        let fresh = try DeriveCoordinator.makeScratchURL(name: "fresh", root: root).deletingLastPathComponent()
+        let now = Date()
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-2 * 86_400)],
+                                              ofItemAtPath: stale.path)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-60)],
+                                              ofItemAtPath: fresh.path)
+
+        DeriveCoordinator.sweepStaleScratch(root: root, olderThan: 86_400, now: now)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stale.path), "two days old: swept")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path), "a minute old: kept")
+    }
+
+    /// No root yet — the first launch ever, or a cleared temp directory — is not an error.
+    func testTheLaunchSweepToleratesAMissingRoot() {
+        let root = tempDirectory.appendingPathComponent("never-created", isDirectory: true)
+        DeriveCoordinator.sweepStaleScratch(root: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), "the sweep must not create the root")
+    }
+
     // MARK: - Error reporting
 
     func testDeriveReportsAFailureThroughOnError() async throws {
