@@ -28,13 +28,19 @@ enum ExportMetadata {
     /// The property dictionaries carried, and nothing else. Top-level keys — orientation, pixel size,
     /// depth, colour model, profile name — all describe the source *file*; the encoder writes the
     /// export's own.
-    static let carriedDictionaries: [CFString] = [
-        kCGImagePropertyExifDictionary,
-        kCGImagePropertyExifAuxDictionary,
-        kCGImagePropertyTIFFDictionary,
-        kCGImagePropertyGPSDictionary,
-        kCGImagePropertyIPTCDictionary,
-    ]
+    ///
+    /// Computed, not a `static let`: `CFString` is not `Sendable`, so a stored global array of them
+    /// is shared mutable state as far as Swift 6 is concerned. Rebuilding five constants per export
+    /// costs nothing and needs no escape hatch.
+    static var carriedDictionaries: [CFString] {
+        [
+            kCGImagePropertyExifDictionary,
+            kCGImagePropertyExifAuxDictionary,
+            kCGImagePropertyTIFFDictionary,
+            kCGImagePropertyGPSDictionary,
+            kCGImagePropertyIPTCDictionary,
+        ]
+    }
 
     /// The properties to encode with, as `CIImage.settingProperties` takes them.
     static func properties(
