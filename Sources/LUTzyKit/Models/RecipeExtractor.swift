@@ -33,6 +33,12 @@ import simd
 struct RecipeExtractor {
 
     struct Options {
+        /// The sizes the Derive sheet offers. 33 is the default and the common size for grading LUTs;
+        /// 17 averages more samples per cell (smoother, coarser), 65 resolves finer hue detail but
+        /// leaves most cells to the smoothing pass at the default sample target — 274,625 cells
+        /// against ~200k samples.
+        static let cubeSizeChoices = [17, 33, 65]
+
         var cubeSize: Int = 33
         var blurRadius: Float = 3
         /// Edge-mask threshold in 0…1 luma-difference space.
