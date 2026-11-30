@@ -83,7 +83,9 @@ public struct ContentView: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isCanvasFocused)
-                .onTapGesture { isCanvasFocused = true }
+                // Simultaneous so a click still focuses the canvas when it lands on the preview,
+                // whose own gestures (double-click to zoom, drag to pan) would otherwise win it.
+                .simultaneousGesture(TapGesture().onEnded { isCanvasFocused = true })
         }
         .inspector(isPresented: Bindable(viewModel).isInspectorPresented) {
             InfoInspectorView(viewModel: viewModel)
