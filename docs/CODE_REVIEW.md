@@ -329,9 +329,9 @@ codebase — which is precisely the claim that was silently false for three week
 
 ## 2. Stubbed, incomplete, and dead
 
-**[open]** unless noted. What is genuinely still open here is **feature work, not drift**: no
-EXIF/ICC survival on export, and Phase 2's undo and per-image edits, which are Step 11. (Cube size
-and export quality, once on this list, now have UI.) Everything in
+**[open]** unless noted. What is genuinely still open here is **feature work, not drift**: Phase 2's
+undo and per-image edits, which are Step 11. (Cube size, export quality and export metadata, once on
+this list, are done.) Everything in
 this section that was a *defect* or a *stale claim* is marked fixed below.
 
 - ~~**No tests, anywhere.**~~ **[fixed]** — the package is now split into `LUTzyKit` plus a thin `@main`
@@ -418,6 +418,14 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   metadata cannot be injected through `CIImageRepresentationOption` — it needs `CGImageDestination`.
   **[partly fixed]** (11/2026): quality and an optional long-edge size are in Settings
   (`ExportOptions`), and Export All shows progress and can be cancelled. **Metadata is still open.**
+  **[fixed]** (11/2026): `ExportMetadata` merges the source's EXIF/TIFF/GPS/IPTC onto the encoded
+  bytes with `CGImageDestinationCopyImageSource`, so a JPEG's compressed data is copied rather than
+  encoded twice (`ExportMetadataTests.testAJPEGsPixelsAreNotReencoded`). Orientation, pixel size and
+  `exif:ColorSpace` are dropped, because they describe the source file: the pixels are already
+  upright, and the embedded profile is the working space's. **The "no ICC" half of this entry was
+  wrong**: Core Image's encoders embed the working space's profile and always have; what was missing
+  was metadata. Settings can drop GPS or all metadata; both default to keeping it. A failure in the
+  merge writes the encoder's bytes unchanged — never a failed export.
 - Phase 2 — non-destructive pipeline, RAW develop controls, undo, per-image edits — was unbuilt at the
   time of this review. **[partly fixed]** since: Steps 0–10b shipped the first two. `EditDocument` is
   the look state, `RenderPipeline`/`RenderEngine` render the preview and both export paths from it,

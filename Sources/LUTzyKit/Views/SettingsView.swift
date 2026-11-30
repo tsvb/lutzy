@@ -11,6 +11,8 @@ struct SettingsView: View {
     @AppStorage(AppPreference.exportJPEGQuality) private var exportJPEGQuality = ExportOptions.defaultJPEGQuality
     /// 0 is full resolution — see `ExportOptions.maxLongEdge`.
     @AppStorage(AppPreference.exportMaxLongEdge) private var exportMaxLongEdge = 0
+    @AppStorage(AppPreference.exportIncludesMetadata) private var exportIncludesMetadata = true
+    @AppStorage(AppPreference.exportRemovesLocation) private var exportRemovesLocation = false
 
     var body: some View {
         Form {
@@ -46,10 +48,13 @@ struct SettingsView: View {
                         Text("\(edge) px long edge").tag(edge)
                     }
                 }
+                Toggle("Include photo metadata", isOn: $exportIncludesMetadata)
+                Toggle("Remove GPS location", isOn: $exportRemovesLocation)
+                    .disabled(!exportIncludesMetadata)
             } header: {
                 Text("Export")
             } footer: {
-                Text("Applies to Export and Export All from the next export on. Quality affects JPEG only; a smaller source is never enlarged.")
+                Text("Applies to Export and Export All from the next export on. Quality affects JPEG only; a smaller source is never enlarged. Metadata is the source's capture date, camera, lens, exposure and location.")
             }
 
             Section("LUT library") {
