@@ -275,13 +275,29 @@ final class DeriveCoordinator {
 
     /// Copy the scratch cube to `destination`, replacing anything already
     /// there. Panel-free, so tests can drive it directly.
+    ///
+    /// **Copy first, then swap.** This used to delete `destination` and then copy, so a copy that
+    /// failed — the scratch file swept away, a full disk — had already destroyed the user's existing
+    /// `.cube`. The cube is now staged in the system's item-replacement directory for that volume
+    /// and swapped in only once it is complete, so a failure leaves the old file exactly as it was.
+    /// The replacement directory rather than a sibling file because a sandboxed save panel grants
+    /// access to the chosen file, not to the folder around it.
     func performSave(to destination: URL) throws {
         guard let scratch = scratchURL else { throw SaveError.nothingToSave }
         let fm = FileManager.default
+        let stagingDirectory = try fm.url(
+            for: .itemReplacementDirectory, in: .userDomainMask,
+            appropriateFor: destination, create: true
+        )
+        defer { try? fm.removeItem(at: stagingDirectory) }
+        let staged = stagingDirectory.appendingPathComponent(destination.lastPathComponent)
+        try fm.copyItem(at: scratch, to: staged)
+
         if fm.fileExists(atPath: destination.path) {
-            try fm.removeItem(at: destination)
+            _ = try fm.replaceItemAt(destination, withItemAt: staged)
+        } else {
+            try fm.moveItem(at: staged, to: destination)
         }
-        try fm.copyItem(at: scratch, to: destination)
     }
 
     enum SaveError: LocalizedError {

@@ -408,8 +408,11 @@ final class AppViewModel {
     /// Open the first image of the source folder once its scan completes.
     private func openFirstImageWhenScanned() {
         Task {
-            await collection.scanCompletion()
-            guard let first = collection.items.first, let fileURL = first.url else { return }
+            // Only if this scan's items are still the collection's. Superseded — the user opened
+            // a file or imported from Photos while the folder was scanning — the collection is
+            // theirs now, and opening the folder's first image would replace their choice.
+            guard await collection.scanCompletion(),
+                  let first = collection.items.first, let fileURL = first.url else { return }
             openImage(url: fileURL)
         }
     }

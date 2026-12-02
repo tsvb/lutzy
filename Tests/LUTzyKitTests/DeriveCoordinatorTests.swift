@@ -132,6 +132,20 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         XCTAssertNoThrow(try CubeLUT(url: destination))
     }
 
+    /// A save that fails must leave the file it was going to replace untouched. It used to delete
+    /// the destination before copying, so losing the scratch file (swept, or a full disk) also lost
+    /// the user's existing `.cube`.
+    func testAFailedSaveLeavesTheExistingFileIntact() throws {
+        let coordinator = DeriveCoordinator()
+        let scratch = try installScratchResult(on: coordinator)
+        let destination = tempDirectory.appendingPathComponent("Saved.cube")
+        try Data("the user's own cube".utf8).write(to: destination)
+        try FileManager.default.removeItem(at: scratch)
+
+        XCTAssertThrowsError(try coordinator.performSave(to: destination))
+        XCTAssertEqual(try String(contentsOf: destination, encoding: .utf8), "the user's own cube")
+    }
+
     func testPerformSaveThrowsWhenThereIsNothingToSave() {
         let coordinator = DeriveCoordinator()
         XCTAssertThrowsError(

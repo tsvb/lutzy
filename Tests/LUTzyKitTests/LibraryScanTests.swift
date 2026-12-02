@@ -238,6 +238,50 @@ final class LibraryScanTests: TempDirectoryTestCase {
         XCTAssertEqual(collection.selectedIndex, 2, "should not step past the last image")
     }
 
+    /// A Photos import made while a folder is still scanning — the launch restore, say — keeps the
+    /// collection. The scan used to land afterwards and replace the import with the folder, and
+    /// `openFirstImageWhenScanned` then opened the folder's first image over the user's choice.
+    /// Both calls run in one main-actor turn, so the import always lands first: no timing involved.
+    func testAPhotosImportDuringAFolderScanIsNotOverwritten() async throws {
+        let collection = ImageCollection()
+        let first = try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "b.jpg", in: tempDirectory)
+        let photo = try Data(contentsOf: first)   // a Photos import arrives as bytes, no URL
+
+        collection.loadFromFolder(tempDirectory)
+        collection.addFromData([(name: "Photo 1", data: photo)])
+        let published = await collection.scanCompletion()
+
+        XCTAssertFalse(published, "a superseded scan must say so, so nothing opens its first image")
+        XCTAssertEqual(collection.items.map(\.displayName), ["Photo 1"])
+        XCTAssertNil(collection.items.first?.url)
+    }
+
+    /// The same for a one-off open, which clears the collection: the scan must not refill it.
+    func testAOneOffOpenDuringAFolderScanIsNotRefilled() async throws {
+        let collection = ImageCollection()
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)
+
+        collection.loadFromFolder(tempDirectory)
+        collection.clear()
+        let published = await collection.scanCompletion()
+
+        XCTAssertFalse(published)
+        XCTAssertTrue(collection.items.isEmpty)
+        XCTAssertFalse(collection.isActive)
+    }
+
+    /// The converse, so "superseded" is not satisfiable by never publishing: an undisturbed scan
+    /// reports that it did.
+    func testAnUndisturbedScanReportsThatItPublished() async throws {
+        let collection = ImageCollection()
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)
+        collection.loadFromFolder(tempDirectory)
+        let published = await collection.scanCompletion()
+        XCTAssertTrue(published)
+        XCTAssertEqual(collection.items.count, 1)
+    }
+
     func testClearDropsBrowsingStateButKeepsNothingStale() async throws {
         let collection = ImageCollection()
         try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)

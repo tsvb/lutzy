@@ -27,7 +27,9 @@ final class ImageCollection {
 
     private static let bookmarkKey = "imageSourceFolderBookmark"
     @ObservationIgnored private var thumbnailTask: Task<Void, Never>?
-    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    /// The in-flight folder scan. Its value is whether it published: `false` when something else
+    /// took over the collection first (see `scanCompletion()`).
+    @ObservationIgnored private var scanTask: Task<Bool, Never>?
     /// Folder whose security scope we hold open, released when we move on.
     ///
     /// `@ObservationIgnored` so it stays a plain stored property: `deinit` below is `nonisolated`
@@ -101,8 +103,13 @@ final class ImageCollection {
 
     /// Wait for the in-flight folder scan to finish, so callers that need to
     /// act on `items` (open the first image, say) can do so without racing it.
-    func scanCompletion() async {
-        await scanTask?.value
+    ///
+    /// Returns whether that scan published its items. `false` means it was superseded — a Photos
+    /// import, a one-off open, a drop or another folder replaced the collection while it ran — and
+    /// `items` now belong to whatever replaced it, so the caller should not act on them.
+    @discardableResult
+    func scanCompletion() async -> Bool {
+        await scanTask?.value ?? false
     }
 
     /// Scan a folder recursively for supported images, recording each file's
@@ -121,10 +128,11 @@ final class ImageCollection {
 
         scanTask = Task {
             let scanned = await Task.detached { Self.scanFolder(url) }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             self.items = scanned
             self.isActive = !scanned.isEmpty
             self.generateThumbnails()
+            return true
         }
     }
 
@@ -172,6 +180,9 @@ final class ImageCollection {
     /// `docs/PHASE2_SPEC.md` §6 names both explicitly. Step 7 pointed both at `Thumbnails`.
     func addFromData(_ dataItems: [(name: String, data: Data)]) {
         thumbnailTask?.cancel()
+        // A folder scan still running (the launch restore, say) would otherwise land after this
+        // and replace the import with the folder. `adopt` and `loadFromFolder` already cancel it.
+        scanTask?.cancel()
         items = []
         selectedIndex = 0
 
@@ -218,6 +229,9 @@ final class ImageCollection {
     /// restores on next launch; only the live browsing state is dropped.
     func clear() {
         thumbnailTask?.cancel()
+        // As in `addFromData`: a scan still running would repopulate the collection under a
+        // one-off open.
+        scanTask?.cancel()
         items = []
         selectedIndex = 0
         isActive = false

@@ -325,6 +325,48 @@ Anchoring is the part that rots and the part that is free to test; whether the t
 mutation still costs a full run. A green `--check` says only that the mutations still describe this
 codebase — which is precisely the claim that was silently false for three weeks.
 
+### B18 — Saving a derived LUT deleted the file it was replacing before copying · Medium · [fixed]
+
+Found by the 12/2026 review. `DeriveCoordinator.performSave` removed an existing destination and
+then copied the scratch cube over it, so a copy that failed — the scratch swept away, a full disk —
+had already destroyed the user's own `.cube`. Measured against the old code: the destination is
+gone and the save throws.
+
+**Fix:** the cube is staged in the system's item-replacement directory for that volume and swapped
+in with `replaceItemAt` only once it is complete. The replacement directory rather than a sibling
+temp file because a sandboxed save panel grants the chosen file, not the folder around it.
+`DeriveCoordinatorTests.testAFailedSaveLeavesTheExistingFileIntact`.
+
+### B19 — Two exports could run at once, and writes were not atomic · Medium · [fixed]
+
+Only the toolbar's Export All button was disabled while exporting; ⌘S and ⌘⇧E were not, and
+nothing in `ExportCoordinator` checked. Overlapping runs shared `isCancellingBatch`, cleared each
+other's `isExporting` — hiding a running batch's Cancel button — and could both pick the same
+`uniqueExportURL`, which is checked before the encode's `await` and written after it. Separately,
+`write` used `data.write(to:)` without `.atomic`, so a quit mid-write left a truncated file under
+the export's name.
+
+**Fix:** one export at a time. Both `perform…` cores and both dialogs refuse while `isExporting`,
+with a status message, and a refused batch reports `BatchOutcome.refused`. Writes are `.atomic`. The
+menu items themselves are still enabled: `LUTzyCommands` posts notifications and has no view model
+to read, which is the multi-window problem recorded below, not a separate one.
+`ExportCoordinatorTests.testASecondExportWhileABatchIsRunningIsRefused` parks the first batch's
+encode in `FakeRenderEngine` (new `gateEncodes()`); without either guard it fails rather than hangs.
+The atomic write has no test — the difference is only observable by killing the process mid-write.
+
+### B20 — A folder scan still running overwrote a Photos import or a one-off open · Medium · [fixed]
+
+`ImageCollection.addFromData` and `clear()` did not cancel the in-flight folder scan; `adopt` and
+`loadFromFolder` did. So a scan still running — the launch restore on a slow volume — landed after
+a Photos import or a single-file open and replaced the collection with the folder, and
+`openFirstImageWhenScanned` then opened the folder's first image over the user's choice.
+
+**Fix:** both cancel the scan, and `scanCompletion()` now returns whether the scan published, so
+`openFirstImageWhenScanned` stops when its scan was superseded. Pinned in `LibraryScanTests` at the
+collection level, with the converse (an undisturbed scan reports that it published). The view
+model's use of that flag has no test of its own: reaching it means `openSourceFolder`, which writes
+a real security-scoped bookmark into `UserDefaults`.
+
 ---
 
 ## 2. Stubbed, incomplete, and dead
