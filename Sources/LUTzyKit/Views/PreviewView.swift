@@ -64,7 +64,9 @@ struct PreviewView: View {
         .simultaneousGesture(pinchGesture)
         // Two-finger trackpad scroll (or the mouse wheel) pans too, while zoomed. Behind the
         // content so it never takes a click; see `ScrollPanReader`.
-        .background { ScrollPanReader(onScroll: scrollPan) }
+        .background {
+            ScrollPanReader { delta in viewModel.scrollPan(by: delta, panelPoints: panelSize) }
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
         // `initial: true` so the first layout reports in; after that, a resize, a move to a display
         // with a different scale, or a change of panel count each do.
@@ -102,16 +104,6 @@ struct PreviewView: View {
                                                               height: step.height / panel.height))
             }
             .onEnded { _ in appliedDrag = .zero }
-    }
-
-    /// A scroll's pan, signed like a drag's translation. Declined at fit, so the scroll carries on
-    /// to whatever else wants it.
-    private func scrollPan(_ delta: CGSize) -> Bool {
-        let panel = panelSize
-        guard viewModel.isZoomed, panel.width > 0, panel.height > 0 else { return false }
-        viewModel.panPreview(byCanvasFraction: CGSize(width: delta.width / panel.width,
-                                                      height: delta.height / panel.height))
-        return true
     }
 
     private var pinchGesture: some Gesture {

@@ -83,9 +83,6 @@ public struct ContentView: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isCanvasFocused)
-                // Simultaneous so a click still focuses the canvas when it lands on the preview,
-                // whose own gestures (double-click to zoom, drag to pan) would otherwise win it.
-                .simultaneousGesture(TapGesture().onEnded { isCanvasFocused = true })
         }
         .inspector(isPresented: Bindable(viewModel).isInspectorPresented) {
             InfoInspectorView(viewModel: viewModel)
@@ -137,6 +134,12 @@ public struct ContentView: View {
                 StatusBar(viewModel: viewModel)
             }
             .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+            // A click on the preview column focuses the canvas, so arrows, Space and Z work after
+            // it. Simultaneous because the preview's own gestures (double-click to zoom, drag to
+            // pan) would otherwise win the click. On this column only, not the whole split, so a
+            // click in the source browser is left to its list rather than also pulling focus to
+            // the canvas.
+            .simultaneousGesture(TapGesture().onEnded { isCanvasFocused = true })
         }
         .animation(.easeInOut(duration: 0.25), value: viewModel.collection.isActive)
         .animation(.easeInOut(duration: 0.2), value: viewModel.isSourceBrowserPresented)
