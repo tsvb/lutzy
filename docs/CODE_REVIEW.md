@@ -593,7 +593,7 @@ pass, to keep the correctness diff reviewable; the work landed across Steps 7–
 review-alignment pass.
 
 - ~~**`AppViewModel` (674 lines) is a god object**~~ **[fixed]** — split into `ExportCoordinator`
-  (single + batch export and the naming they share, including `uniqueExportURL`) and `DeriveCoordinator`
+  (single + batch export and the naming they share, now `writeUniqueExport`) and `DeriveCoordinator`
   (derive / save / scratch lifecycle). `AppViewModel` drops to ~516 lines holding image, LUT, preview,
   and histogram state, and wires the coordinators' `onStatus`/`onError` closures to the status bar and
   alert — they report *what* happened, it decides how that is shown.
