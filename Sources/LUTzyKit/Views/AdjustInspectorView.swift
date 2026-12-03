@@ -27,7 +27,8 @@ struct AdjustInspectorView: View {
                     neutral: 100,
                     unit: "%",
                     digits: 0,
-                    onReset: { viewModel.setLUTIntensity(1) }
+                    onReset: { viewModel.setLUTIntensity(1) },
+                    onEditingChanged: viewModel.continuousEditChanged
                 )
             }
             .disabled(viewModel.selectedLUT == nil)
@@ -83,7 +84,8 @@ struct AdjustInspectorView: View {
             neutral: control.sliderMapped(control.neutral),
             unit: control.unit,
             digits: control == .temperature ? 0 : 2,
-            onReset: { viewModel.resetAdjustment(control) }
+            onReset: { viewModel.resetAdjustment(control) },
+            onEditingChanged: viewModel.continuousEditChanged
         )
     }
 }

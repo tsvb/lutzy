@@ -17,6 +17,9 @@ struct AdjustmentRow: View {
     /// used to hand-format before this row existed.
     let digits: Int
     let onReset: () -> Void
+    /// The slider's drag began (`true`) or ended (`false`) — `AppViewModel.continuousEditChanged`,
+    /// so one drag is one undo step.
+    let onEditingChanged: (Bool) -> Void
 
     @State private var isHovered = false
 
@@ -27,7 +30,8 @@ struct AdjustmentRow: View {
         neutral: Double,
         unit: String? = nil,
         digits: Int = 2,
-        onReset: @escaping () -> Void
+        onReset: @escaping () -> Void,
+        onEditingChanged: @escaping (Bool) -> Void = { _ in }
     ) {
         self.title = title
         self.value = value
@@ -36,6 +40,7 @@ struct AdjustmentRow: View {
         self.unit = unit
         self.digits = digits
         self.onReset = onReset
+        self.onEditingChanged = onEditingChanged
     }
 
     private var isAtNeutral: Bool {
@@ -81,7 +86,7 @@ struct AdjustmentRow: View {
                 }
             }
 
-            Slider(value: value, in: range)
+            Slider(value: value, in: range, onEditingChanged: onEditingChanged)
                 .labelsHidden()
                 .simultaneousGesture(
                     TapGesture().modifiers(.option).onEnded { onReset() }

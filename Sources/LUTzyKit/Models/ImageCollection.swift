@@ -196,6 +196,10 @@ final class ImageCollection {
         // A folder scan still running (the launch restore, say) would otherwise land after this
         // and replace the import with the folder. `adopt` and `loadFromFolder` already cancel it.
         scanTask?.cancel()
+        // A Photos import has no source folder, as `sourceFolderURL`'s own doc says — `clear()`
+        // and `adopt` already cleared it. Left set, ⌘R rescanned the old folder over the import
+        // and opened its first image. The persisted bookmark is untouched, as in `clear()`.
+        sourceFolderURL = nil
         items = []
         selectedIndex = 0
 

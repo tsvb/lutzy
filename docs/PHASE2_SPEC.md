@@ -3,7 +3,8 @@
 **Status:** partly built. Steps 0–10b of the migration are done — the preview, both export paths and the
 histogram all render from the document, `ImageProcessor` is gone, derive registers its result by ID,
 both inspectors (RAW develop and Adjustments) ship, and the whole package builds in **Swift 6 language
-mode** with no diagnostics and no escape hatches. Only undo (Step 11) is outstanding.
+mode** with no diagnostics and no escape hatches. Step 11 (per-image develop and undo) is done too;
+what remains is the deferred Step 12 export descriptor and the open questions in §8.
 
 This is a distillation. The original draft ran 4,180 lines of multi-agent output that contradicted
 itself across sections and spent a good fraction of its length arguing with earlier drafts about bugs
@@ -46,7 +47,7 @@ a baked image, which buys four things at once:
 | ✅ **Export and the histogram render from `EditDocument` too** — single *and* batch; `processedImage` deleted | Step 6 is **done** |
 | ✅ **`ImageProcessor` dissolved** — `ImageDecoder` + `Thumbnails` + `ExportFormat`; one `CIContext` in the render stack | Step 7 is **done** |
 | ✅ **Derive registers its result by ID** — content-hashed `derived://`, a session registry, save re-points | Step 9 is **done**; it fixed a shipped bug, see below |
-| ✅ Both inspectors ship — RAW develop (10a) and Adjustments (10b) | Only undo is outstanding — Step 11 |
+| ✅ Both inspectors ship — RAW develop (10a) and Adjustments (10b) | Step 11 shipped too — see §6 |
 
 ~~**Still true and still worth fixing:** `ImageProcessor` is a non-`Sendable` `final class` singleton
 holding a `CIContext`, captured into `Task.detached` in several places.~~ **Fixed in Step 7** — the
@@ -298,7 +299,7 @@ leaf by leaf, delete the old path last.
 | ~~9~~ | ~~Wire derive into the new state: register the derived LUT by ID, keep the scratch-file bookkeeping~~ | ✅ **done** — 230 tests; 19 mutations caught, 1 shown equivalent by inspection; fixed a **shipped** bug where a derived LUT never resolved (see below). ✅ **Tally re-measured under the corrected classifier and it stands exactly**: 19 caught, 1 control survived as designed, **0 skipped, 0 no-build, 0 no-tests** — a fully conclusive run, with the DNG present. The classifier that produced the original number was broken (it tested for "skipped" before "failed", so in a suite mixing RAW-gated with ordinary tests it could score a run by the wrong branch, and `SKIPPED` was excluded from the exit gate); the number it produced happened to be right, which is luck rather than evidence, and is why it was re-run rather than trusted |
 | ~~10a~~ | ~~RAW develop inspector + the per-image capability probe~~ | ✅ **done** — `RAWCapabilities` crosses the actor boundary carrying nine gates and twelve per-image seeds; the probe measures **~25 ms warm** against **~183 ms** for a full develop, so it runs once per open and never per render. 33 mutations, 32 caught on the first run and the one survivor closed with the test it exposed. **The RAW-gated tests `XCTSkip` on CI**, which has no DNG — a green tick there says nothing about them |
 | ~~10b~~ | ~~Adjustments inspector — fixed slots, one node of each, canonical pipeline order~~ | ✅ **done** — 322 tests (up from 272; 308 at 10b, plus 14 added by the opposition pass and the review-alignment work that followed it). **22 skip without a DNG, 3 with one present** — measured both ways, by hiding `realworldtest/` and re-running. The 3 that always skip are `PreviewCostBenchmark`'s, gated on `LUTZY_BENCH` rather than on a RAW; the other 19 are the RAW-gated ones. (Said 17 until the second opposition pass: 3 + 17 = 20 was right when the total was 20, and the total was updated to 22 without its sibling — inside the very sentence correcting an earlier miscount.) This entry previously said "3 skipped without a DNG", which was wrong under either reading. Nine per-parameter rows over the five `AdjustmentNode` cases, driving `EditDocument.adjustments` live. `AdjustmentNode`, `RenderPipeline`, `RenderEngine` and `EditDocument` carry no logic, signature or behaviour change — purely additive, aside from **three** stale §8.7 doc comments; only the two in `Sources/` were corrected at the time, and the third, on `RenderPipelineTests.testRaisingKelvinCoolsTheImage`, survived until the opposition pass. The commit that fixed them said "the two doc comments", having grepped `Sources/` alone. No mutation run was performed here; `AdjustmentControl`'s sparse-array contract and the slider map are covered instead by pure-value tests needing no GPU, image or RAW, so — unlike 10a's RAW-gated tests — they run on CI. Closed §8.5's, §8.6's and §8.7's remaining open halves, see below |
-| 11 | Per-image undo keyed by `Item.id`, plus an `EditDocumentStore` | ⌘Z scoped per image |
+| ~~11~~ | ~~Per-image undo keyed by `Item.id`, plus an `EditDocumentStore`~~ | ✅ **done (12/2026)** — ⌘Z per image. Three decisions, made with the owner: **the look is shared, develop is per image** (§8.4); **undo is per image**; **session only** (§8.8). Keyed by `ImageKey`, **not `Item.id`**: that is a `UUID` minted per scan, so ⌘R would have orphaned every image's history, and a one-off open has no item. Files key by resolved path, Photos imports by item id. The key is committed when an open *succeeds* (B24's reason). Because the look is shared but history is not, an undo moves back only what its own step changed — per adjustment control, LUT and intensity separately (`EditChange.reverting`) — so undoing on A cannot take back what was since changed on B. A slider drag is one step (`Slider`'s `onEditingChanged`). Export All renders each image with its own develop. Needed the menu bar routed per window first (`@FocusedValue`): it used to broadcast to every window. `EditDocumentStoreTests`, `EditHistoryTests`; 7 mutations, all caught |
 | 12 | *(deferred)* export descriptor, metadata/ICC | **Metadata done (11/2026)**, outside the step plan. Neither half was ever missing — Core Image's encoders embed the working space's ICC profile and write whatever metadata is in the image's `properties`. What was missing was control: `encode` now takes an `ExportMetadata.Policy` and sets the properties itself, so stale source-file tags (orientation, pixel size) are gone and GPS can be left out. The export descriptor itself is still unbuilt |
 
 Never put a timer in front of a render. Open and filmstrip navigation must render immediately, or
@@ -422,7 +423,7 @@ the next frame. `ImageProcessor.histogram` is gone; the tally is now a pure
 |---|---|
 | **Random `LUTID`** → file-backed LUTs get new IDs on every scan, so saved documents silently lose their LUT | Deterministic `LUTID` from the path. Test that resolution survives a rescan. |
 | **Fabricated `CIRAWFilter` API** copied from the original draft | Use the header-verified set in §9. Compile Step 2 early. |
-| **Global undo stack** corrupts other images' edits on navigate-then-undo | Per-image, keyed by `Item.id` (not URL — nil for Photos imports) |
+| **Global undo stack** corrupts other images' edits on navigate-then-undo | Per-image, keyed by `ImageKey` — resolved path for files, item id only for Photos imports. ✅ Step 11; `Item.id` was the plan and would not have survived a rescan |
 | **Photos `data:` imports** break if `ImageSource` is URL-only | `Backing.data(Data)`. Temp files misclassify RAW and need cleanup. |
 | ~~**`ExportFormat` promotion** loses `Identifiable` and its raw values~~ | ✅ **done in Step 7**, in one commit. `testTheToolbarPickerContractSurvivedThePromotion` pins `allCases` order, id uniqueness, raw values and `utType` — all things that fail *silently* in a `Picker`. |
 | **Stale A/B cache** shows a pre-edit graded image during Space-hold | Encode `isShowingOriginal` into the render-request identity, or render an `intensity = 0` document |
@@ -460,6 +461,12 @@ the next frame. `ImageProcessor.histogram` is gone; the tally is now a pure
    `EditDocumentStore`, which is the point at which "which document belongs to which image" stops
    being a single global answer and becomes a per-`Item.id` one — the natural place to also decide
    whether `rawDevelop` resets, and to what, on open. Left as-is until then.
+
+   **Decided at Step 11: develop belongs to the image.** The look (LUT, intensity, adjustments)
+   still carries across opens; `rawDevelop` is swapped on every successful open — the outgoing
+   image keeps its settings in `EditDocumentStore`, the incoming one gets back what was left on it,
+   or `.neutral` (its own as-shot rendering) if it was never developed. The 3200 K example above no
+   longer reproduces, and the A/B baseline is the new image's own develop.
 5. ~~**"Original" for A/B.**~~ **Decided at Step 5: develop-applied.** `EditDocument.originalForComparison`
    keeps `rawDevelop` and strips adjustments and the LUT — holding Space shows the same negative
    without the *look*, not a different rendering of it. Sharing `rawDevelop` also keeps the swap cheap,
@@ -493,7 +500,7 @@ the next frame. `ImageProcessor.histogram` is gone; the tally is now a pure
    temperature slider about D65 instead, and that slider's range is **2000…11000 K** rather than
    Develop's 2000…50000 because the reflection must be closed — `13000 − K` maps 2000…50000 onto
    11000…−37000, and negative Kelvin is not a colour.
-8. **Edit persistence across launches.** `EditDocument` is `Codable` to enable it; v1 in-memory only.
+8. **Edit persistence across launches.** `EditDocument` is `Codable` to enable it; v1 in-memory only. **Confirmed at Step 11: session only for now.** Persisting `EditDocumentStore` later would need §4.3's answer for derived LUT IDs, which dangle across launches.
 9. **RAW fixtures in CI.** Derive-invariance and RAW-parity tests need a license-clean small `.dng`+`.jpg`
    pair, else `XCTSkip`. Everything else in the suite generates its fixtures.
 

@@ -82,11 +82,16 @@ final class ExportCoordinator {
         let url: URL?
         let data: Data?
         let name: String
+        /// This image's own RAW develop, replacing the batch document's when set (Step 11: the look
+        /// is shared across images, develop is not). `AppViewModel` always sets it; `nil` keeps the
+        /// document's. Ignored for a non-RAW image.
+        let develop: RAWDevelopSettings?
 
-        init(url: URL?, data: Data?, name: String) {
+        init(url: URL?, data: Data?, name: String, develop: RAWDevelopSettings? = nil) {
             self.url = url
             self.data = data
             self.name = name
+            self.develop = develop
         }
     }
 
@@ -109,8 +114,8 @@ final class ExportCoordinator {
     /// Two overlapping runs shared `isCancellingBatch`, cleared each other's `isExporting` (hiding a
     /// running batch's Cancel button), and could both pick the same `uniqueExportURL`, which is
     /// checked before the encode's `await` and written after it. One export at a time closes all
-    /// three. The menu items themselves cannot be disabled yet: `LUTzyCommands` broadcasts
-    /// notifications and has no view model to read (`docs/CODE_REVIEW.md`, multi-window).
+    /// three. The menu items are disabled during an export too (`ExportMenuItems`), but this guard
+    /// is what holds: it covers every caller, not only the menu.
     private func refuseIfBusy() -> Bool {
         guard isExporting else { return false }
         onStatus?(Self.busyMessage)
@@ -217,9 +222,8 @@ final class ExportCoordinator {
     /// image that fails to decode or encode is counted and skipped, never
     /// aborting the run. Returns the tally so callers (and tests) can assert on it.
     ///
-    /// The same `document` for every image, which is what the app means today: one look auditioned
-    /// across a folder (§8.4). Per-image documents arrive with the `EditDocumentStore` in Step 11,
-    /// and this loop is the one place that will have to look them up.
+    /// The same look for every image — one look auditioned across a folder (§8.4) — with each
+    /// item's own RAW develop in place of the document's when the item carries one (Step 11).
     ///
     /// **Not memoized, deliberately.** The engine's developed-source memo only covers preview
     /// scales; a batch renders N *different* images at `.full`, so a memo would hold one
@@ -257,9 +261,11 @@ final class ExportCoordinator {
             if let source = Self.source(for: item) {
                 let base = Self.exportBaseName(source: item.name, lut: lut)
                 let dest = uniqueExportURL(in: folder, base: base, ext: fmt.fileExtension)
+                var itemDocument = document
+                if let develop = item.develop { itemDocument.rawDevelop = develop }
                 do {
                     let data = try await engine.encode(
-                        source: source, document: document, lut: lut, scale: options.scale,
+                        source: source, document: itemDocument, lut: lut, scale: options.scale,
                         format: fmt, quality: CGFloat(options.jpegQuality), space: .current,
                         metadata: options.metadataPolicy
                     )

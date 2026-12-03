@@ -61,6 +61,14 @@ The RAW is developed with the same default `CIRAWFilter` settings the rest of th
 | <kbd>⌘=</kbd> <kbd>⌘-</kbd>, pinch | zoom in / out; drag or two-finger scroll to pan while zoomed |
 | <kbd>⌘I</kbd> | inspector |
 
+**Edit**
+
+| Key | Action |
+|:---|:---|
+| <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> | undo / redo, per image — a slider drag is one step |
+
+Each image keeps its own RAW develop and its own undo history for the session; the LUT, its intensity and the Adjust panel are one look shared across images. Export All renders every image with that look and its own develop.
+
 **File**
 
 | Key | Action |
@@ -73,7 +81,7 @@ The RAW is developed with the same default `CIRAWFilter` settings the rest of th
 | <kbd>⌘D</kbd> | derive |
 | <kbd>⌘S</kbd> | export |
 | <kbd>⌘⇧E</kbd> | export all |
-| <kbd>⌘,</kbd> | settings — launch defaults, update checks, and the sidebar's collapsed folders |
+| <kbd>⌘,</kbd> | settings — launch defaults, export quality, size and metadata, update checks, and the sidebar's collapsed folders |
 
 Letter keys go through SwiftUI's `.onKeyPress` on the split view; the preview canvas is focusable, holds focus by default, and takes it back on any click in the preview column, so the handler always has a focused descendant. <kbd>⌘</kbd> shortcuts go through the menu bar.
 

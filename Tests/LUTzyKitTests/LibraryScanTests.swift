@@ -257,6 +257,18 @@ final class LibraryScanTests: TempDirectoryTestCase {
         XCTAssertNil(collection.items.first?.url)
     }
 
+    /// A Photos import has no source folder, so ⌘R has nothing to rescan over it.
+    func testAPhotosImportLeavesNoSourceFolderToRefresh() throws {
+        let collection = ImageCollection()
+        collection.sourceFolderURL = tempDirectory   // as a restored folder leaves it
+        let first = try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)
+        collection.addFromData([(name: "Photo 1", data: try Data(contentsOf: first))])
+
+        XCTAssertNil(collection.sourceFolderURL)
+        collection.refresh()
+        XCTAssertEqual(collection.items.map(\.displayName), ["Photo 1"], "⌘R must leave the import alone")
+    }
+
     /// The same for a one-off open, which clears the collection: the scan must not refill it.
     func testAOneOffOpenDuringAFolderScanIsNotRefilled() async throws {
         let collection = ImageCollection()
