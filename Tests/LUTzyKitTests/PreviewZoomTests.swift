@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 import CoreGraphics
 @testable import LUTzyKit
 
@@ -316,6 +317,62 @@ final class PreviewZoomTests: TempDirectoryTestCase {
         try await waitUntil("the tally back at fit") { await fake.histogramRequests.count > fitted }
         let last = await fake.histogramRequests.last
         XCTAssertNil(last?.scale.cropRect, "the histogram is always of the whole image")
+    }
+
+    // MARK: - Scroll to pan
+
+    /// A trackpad reports precise deltas, already in points, so they pass through untouched.
+    func testATrackpadScrollPansByItsOwnPoints() throws {
+        let event = try scrollEvent(units: .pixel, dx: 3, dy: -7)
+        XCTAssertTrue(event.hasPreciseScrollingDeltas, "fixture: a pixel-unit scroll is precise")
+        XCTAssertEqual(ScrollPanReader.panDelta(for: event), CGSize(width: 3, height: -7))
+    }
+
+    /// A notched mouse wheel reports lines, scaled to 16 points each so one notch visibly moves.
+    func testAMouseWheelScrollPansSixteenPointsALine() throws {
+        let event = try scrollEvent(units: .line, dx: 3, dy: -7)
+        XCTAssertFalse(event.hasPreciseScrollingDeltas, "fixture: a line-unit scroll is not precise")
+        XCTAssertEqual(ScrollPanReader.panDelta(for: event), CGSize(width: 48, height: -112))
+    }
+
+    /// At fit there is nowhere to pan: the scroll is declined, so `ScrollPanReader` passes it on
+    /// (to the source browser's list, say), and nothing moves.
+    func testAScrollAtFitIsDeclined() async throws {
+        let fake = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: fake)
+        try await openAndMeasure(viewModel, fake)
+        XCTAssertFalse(viewModel.isZoomed)
+        let before = viewModel.zoomViewport
+
+        XCTAssertFalse(viewModel.scrollPan(by: CGSize(width: 30, height: 0),
+                                           panelPoints: CGSize(width: 300, height: 200)))
+        XCTAssertEqual(viewModel.zoomViewport, before)
+    }
+
+    /// Zoomed, a scroll is used, and pans exactly as a drag of the same distance does. A panel
+    /// that has not been measured yet declines rather than dividing by zero.
+    func testAScrollWhileZoomedPansLikeADrag() async throws {
+        let fake = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: fake)
+        try await openAndMeasure(viewModel, fake)
+        viewModel.zoomToActualSize()
+
+        XCTAssertFalse(viewModel.scrollPan(by: CGSize(width: 30, height: 0), panelPoints: .zero))
+        // 30 pt of a 300 pt panel is the tenth `testPanningReRendersTheMovedRegion` drags by, so
+        // the region moves left the same tenth of its width.
+        XCTAssertTrue(viewModel.scrollPan(by: CGSize(width: 30, height: 0),
+                                          panelPoints: CGSize(width: 300, height: 200)))
+        XCTAssertEqual(viewModel.zoomViewport.minX, 0.35, accuracy: 1e-9)
+        XCTAssertEqual(viewModel.zoomViewport.minY, 0.375, accuracy: 1e-9)
+    }
+
+    /// A real scroll-wheel event, so `panDelta` reads AppKit's own fields rather than a stand-in.
+    private func scrollEvent(units: CGScrollEventUnit, dx: Int32, dy: Int32) throws -> NSEvent {
+        let cgEvent = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: units,
+                                            wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
+        let event = try XCTUnwrap(NSEvent(cgEvent: cgEvent))
+        XCTAssertEqual(event.type, .scrollWheel)
+        return event
     }
 
     /// Z is the keyboard toggle; it does not repeat while held.

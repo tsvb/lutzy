@@ -38,7 +38,7 @@ enum DevelopControl: String, Sendable, CaseIterable {
         case .moireReduction: return "Moiré Reduction"
         case .localToneMap: return "Local Tone Map"
         case .luminanceNoiseReduction: return "Luminance NR"
-        case .colorNoiseReduction: return "Colour NR"
+        case .colorNoiseReduction: return "Color NR"
         case .lensCorrection: return "Lens Correction"
         case .gamutMapping: return "Gamut Mapping"
         case .extendedDynamicRange: return "Extended Dynamic Range"

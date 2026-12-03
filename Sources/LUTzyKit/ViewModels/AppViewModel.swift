@@ -892,6 +892,19 @@ final class AppViewModel {
         changeZoom { $0.pan(by: delta, image: imagePixels, canvas: canvas) }
     }
 
+    /// A two-finger trackpad scroll, or a mouse-wheel scroll, of `delta` points over a panel
+    /// `panelPoints` in size: a pan, signed like a drag's translation.
+    ///
+    /// Returns whether the scroll was used. At fit there is nowhere to pan, so it is declined and
+    /// `ScrollPanReader` passes it on to whatever else wants it. Lives here rather than in
+    /// `PreviewView` so the decline can be asserted; this repo has no SwiftUI view tests.
+    func scrollPan(by delta: CGSize, panelPoints panel: CGSize) -> Bool {
+        guard isZoomed, panel.width > 0, panel.height > 0 else { return false }
+        panPreview(byCanvasFraction: CGSize(width: delta.width / panel.width,
+                                            height: delta.height / panel.height))
+        return true
+    }
+
     /// Apply a zoom change and re-render both panels if it moved anything. Every pan and pinch tick
     /// comes through here, and the render loops coalesce them like a slider drag.
     private func changeZoom(_ change: (inout PreviewZoom) -> Void) {
