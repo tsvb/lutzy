@@ -348,8 +348,8 @@ the export's name.
 
 **Fix:** one export at a time. Both `perform…` cores and both dialogs refuse while `isExporting`,
 with a status message, and a refused batch reports `BatchOutcome.refused`. Writes are `.atomic`. The
-menu items themselves are still enabled: `LUTzyCommands` posts notifications and has no view model
-to read, which is the multi-window problem recorded below, not a separate one.
+menu items are disabled during an export since B25 routed the menu bar per window; the guard is
+still what holds, since it covers every caller.
 `ExportCoordinatorTests.testASecondExportWhileABatchIsRunningIsRefused` parks the first batch's
 encode in `FakeRenderEngine` (new `gateEncodes()`); without either guard it fails rather than hangs.
 The atomic write has no test — the difference is only observable by killing the process mid-write.
@@ -417,6 +417,26 @@ which B19 could not do. The Settings window's two buttons act on `AppViewModel.l
 window in front. No notifications remain. **Still open:** every window shares
 `RenderEngine.shared`, whose one-entry developed-source memo two windows on different images evict
 from each other — slower, not wrong. No test: the menu bar needs a UI session.
+
+### B26 — Step 11 review leftovers · Low · [open]
+
+An independent read of the Step 11 stack before merge found three Medium defects, fixed in the same
+PR: a drag across an image switch, undo or redo became one step per tick; a Photos import left
+`sourceFolderURL` set, so ⌘R rescanned the folder over it; and a number field that kept focus after
+Return took ⌘Z away from the image. What remains, all Low:
+
+- **⌘Z in a text field needs image history.** The Undo item is enabled by `canUndo`; which view has
+  focus is not something the menu can observe. With nothing to undo on the image, typing in the
+  search field cannot be undone either.
+- **Option-click reset can leave an extra step.** The slider jumps to the clicked point inside its
+  editing session, and the reset records a second step after it.
+- **A drag that ends where it started still clears Redo**, since `record` clears it on every tick.
+- **Symlink resolution on the main actor.** `loadFromFolder(_:keeping:)` and `batchExportRequest`
+  resolve paths per item there; on a slow volume that is the stall the scan moved off-main to avoid.
+- **Unverified in a UI session:** that `Slider` reports `onEditingChanged(true)` before its first
+  value (if not, every drag is two steps), and how `@FocusedValue` behaves while a sheet is up.
+- **Two windows exporting into one folder** can still pick the same name — each window has its own
+  `ExportCoordinator` — and with `.atomic` the later write replaces the earlier quietly.
 
 ---
 

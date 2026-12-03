@@ -149,6 +149,24 @@ final class EditHistoryTests: TempDirectoryTestCase {
         XCTAssertFalse(viewModel.canUndo, "a drag back to its start is no step")
     }
 
+    /// A drag still under the pointer when the image changes stays one step — on the new image —
+    /// rather than one step per tick for the rest of the drag.
+    func testADragAcrossAnImageSwitchStaysOneStep() async throws {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        let a = try image("a.png"), b = try image("b.png")
+        try await open(a, in: viewModel)
+
+        viewModel.continuousEditChanged(true)
+        viewModel.adjustmentBinding(for: .exposure).wrappedValue = 0.2
+        try await open(b, in: viewModel)
+        for ev in [0.4, 0.6, 0.8] { viewModel.adjustmentBinding(for: .exposure).wrappedValue = ev }
+        viewModel.continuousEditChanged(false)
+
+        viewModel.undo()
+        XCTAssertEqual(AdjustmentControl.exposure.value(in: viewModel.document.adjustments), 0.2)
+        XCTAssertFalse(viewModel.canUndo, "the rest of the drag on B must be one step, not three")
+    }
+
     /// Choosing a LUT and setting its intensity are steps too; they used to bypass the one
     /// mutation path that now records history.
     func testChoosingALUTAndItsIntensityAreUndoable() async throws {
@@ -201,7 +219,12 @@ final class EditHistoryTests: TempDirectoryTestCase {
         try await waitUntil("b.png") { viewModel.sourceName == "b.png" }
         setWhiteBalance(9000, in: viewModel)
 
-        let develop = viewModel.batchExportRequest.items.map { $0.develop?.neutralTemperature }
-        XCTAssertEqual(develop, [3200, 9000, nil])
+        // Compared whole, not by temperature: a missing develop (`nil`) would make the batch fall
+        // back to the on-screen 9000 K for c, and `nil?.neutralTemperature` cannot tell it from
+        // c's own neutral.
+        var warm = RAWDevelopSettings.neutral, cool = RAWDevelopSettings.neutral
+        warm.neutralTemperature = 3200
+        cool.neutralTemperature = 9000
+        XCTAssertEqual(viewModel.batchExportRequest.items.map(\.develop), [warm, cool, .neutral])
     }
 }

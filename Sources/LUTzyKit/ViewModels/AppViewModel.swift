@@ -39,7 +39,8 @@ final class AppViewModel {
     private(set) var currentImageKey: ImageKey?
 
     /// Whether a slider drag is in progress, and if so whether it has recorded its step yet. A drag
-    /// is many document changes and one undo step.
+    /// is many document changes and one undo step. An undo, a redo or an image switch mid-drag
+    /// resets only `recorded`, so the rest of the drag is one new step rather than one per tick.
     @ObservationIgnored private var continuousEdit: (active: Bool, recorded: Bool) = (false, false)
 
     /// The view model of the LUTzy window most recently in front, for the one place with no window
@@ -787,7 +788,7 @@ final class AppViewModel {
     /// untouched, and only the fields this step moved are moved back (`EditChange.reverting`).
     func undo() {
         guard let key = currentImageKey else { return }
-        continuousEdit = (false, false)
+        continuousEdit.recorded = false
         editStore.finishStep(for: key)
         if let reverted = editStore.undo(document, for: key) { show(reverted) }
     }
@@ -795,7 +796,7 @@ final class AppViewModel {
     /// Make the image on screen's most recently undone step again.
     func redo() {
         guard let key = currentImageKey else { return }
-        continuousEdit = (false, false)
+        continuousEdit.recorded = false
         editStore.finishStep(for: key)
         if let reapplied = editStore.redo(document, for: key) { show(reapplied) }
     }
@@ -817,7 +818,9 @@ final class AppViewModel {
     /// develop and the incoming one gets back what was left on it, or `.neutral` — its decoder's own
     /// as-shot rendering — if it was never developed.
     private func switchEdits(to key: ImageKey) {
-        continuousEdit = (false, false)
+        // Only `recorded`, not `active`: a drag still under the pointer carries on, and must stay
+        // one step — now on the new image — rather than becoming one step per tick until it ends.
+        continuousEdit.recorded = false
         if let outgoing = currentImageKey {
             editStore.finishStep(for: outgoing)
             editStore.setDevelop(document.rawDevelop, for: outgoing)

@@ -58,10 +58,10 @@ public struct LUTzyCommands: Commands {
         }
 
         // Edit ▸ Undo / Redo, per image (Step 11). Replaces the default pair, which went to the
-        // responder chain and found nothing. While a text field is being typed in, the field
-        // editor is sent the standard action instead — but only when the item is enabled, which
-        // follows the image's history: which view has focus is not something the menu observes.
-        // The fields are short numeric ones that commit on Return, each commit an undo step.
+        // responder chain and found nothing. While a text field has typing to take back, the
+        // field editor is sent the standard action instead — but only when the item is enabled,
+        // which follows the image's history: which view has focus is not something the menu
+        // observes. So with no image history, ⌘Z does nothing in a text field either.
         CommandGroup(replacing: .undoRedo) {
             UndoMenuItems(viewModel: viewModel)
         }
@@ -123,8 +123,17 @@ private struct UndoMenuItems: View {
             .disabled(viewModel?.canRedo != true)
     }
 
-    /// Whether a text field is being typed in, so ⌘Z belongs to its field editor.
-    private var isEditingText: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
+    /// Whether ⌘Z belongs to a text field's field editor: one is focused **and has typing to take
+    /// back**. Focus alone is not enough — a number field keeps focus after Return commits its
+    /// value, and ⌘Z there must reach the image, whose history recorded that commit.
+    private var isEditingText: Bool {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        return editor.undoManager?.canUndo == true
+    }
+    private var isRedoingText: Bool {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        return editor.undoManager?.canRedo == true
+    }
 
     private func undo() {
         if isEditingText {
@@ -135,7 +144,7 @@ private struct UndoMenuItems: View {
     }
 
     private func redo() {
-        if isEditingText {
+        if isRedoingText {
             NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
         } else {
             viewModel?.redo()
