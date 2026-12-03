@@ -59,9 +59,8 @@ public struct LUTzyCommands: Commands {
 
         // Edit ▸ Undo / Redo, per image (Step 11). Replaces the default pair, which went to the
         // responder chain and found nothing. While a text field has typing to take back, the
-        // field editor is sent the standard action instead — but only when the item is enabled,
-        // which follows the image's history: which view has focus is not something the menu
-        // observes. So with no image history, ⌘Z does nothing in a text field either.
+        // field editor is sent the standard action instead (`UndoTarget`), and the item is enabled
+        // for that typing even when the image has no history (`TextUndoState`).
         CommandGroup(replacing: .undoRedo) {
             UndoMenuItems(viewModel: viewModel)
         }
@@ -132,44 +131,43 @@ private struct ImageMenuItems: View {
     }
 }
 
-/// Edit ▸ Undo / Redo, per image (Step 11).
+/// Edit ▸ Undo / Redo: a text field's typing if it has any, otherwise the image's history.
+///
+/// `.disabled` and the action both go through `UndoTarget.resolve`, so what the item offers and
+/// what it does cannot disagree. The enabled state reads `TextUndoState`, which is observable; the
+/// action re-reads the first responder at the moment it runs.
 private struct UndoMenuItems: View {
     let viewModel: AppViewModel?
+    private var text: TextUndoState { .shared }
 
     var body: some View {
         Button("Undo") { undo() }
             .keyboardShortcut("z")
-            .disabled(viewModel?.canUndo != true)
+            .disabled(UndoTarget.resolve(textCanUndo: text.canUndo,
+                                         imageCanUndo: viewModel?.canUndo == true) == .none)
         Button("Redo") { redo() }
             .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(viewModel?.canRedo != true)
+            .disabled(UndoTarget.resolve(textCanUndo: text.canRedo,
+                                         imageCanUndo: viewModel?.canRedo == true) == .none)
     }
 
-    /// Whether ⌘Z belongs to a text field's field editor: one is focused **and has typing to take
-    /// back**. Focus alone is not enough — a number field keeps focus after Return commits its
-    /// value, and ⌘Z there must reach the image, whose history recorded that commit.
-    private var isEditingText: Bool {
-        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
-        return editor.undoManager?.canUndo == true
-    }
-    private var isRedoingText: Bool {
-        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
-        return editor.undoManager?.canRedo == true
+    private var focusedText: (canUndo: Bool, canRedo: Bool) {
+        TextUndoState.availability(of: NSApp.keyWindow?.firstResponder)
     }
 
     private func undo() {
-        if isEditingText {
-            NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
-        } else {
-            viewModel?.undo()
+        switch UndoTarget.resolve(textCanUndo: focusedText.canUndo, imageCanUndo: viewModel?.canUndo == true) {
+        case .text: NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+        case .image: viewModel?.undo()
+        case .none: break
         }
     }
 
     private func redo() {
-        if isRedoingText {
-            NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
-        } else {
-            viewModel?.redo()
+        switch UndoTarget.resolve(textCanUndo: focusedText.canRedo, imageCanUndo: viewModel?.canRedo == true) {
+        case .text: NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+        case .image: viewModel?.redo()
+        case .none: break
         }
     }
 }

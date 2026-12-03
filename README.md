@@ -67,7 +67,7 @@ The RAW is developed with the same default `CIRAWFilter` settings the rest of th
 
 | Key | Action |
 |:---|:---|
-| <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> | undo / redo, per image — a slider drag is one step |
+| <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> | undo / redo, per image — a slider drag is one step; while typing in a field, the typing first |
 
 Each image keeps its own RAW develop and its own undo history for the session; the LUT, its intensity and the Adjust panel are one look shared across images. Export All renders every image with that look and its own develop.
 
