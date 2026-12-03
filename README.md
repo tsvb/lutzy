@@ -33,7 +33,7 @@ A 3D LUT is a table with a color at every lattice point. The photo's colors are 
 
 The JPEG is treated as a look (the manufacturer's color science, or whatever picture profile was on). LUTzy writes the difference against a neutral RAW develop. Same frame required — aspect within 1%. Pixel size can differ.
 
-<img src="docs/images/derive.svg" width="720" alt="RAW is developed with neutral settings and the JPEG decoded; the pair is aligned, edges masked, sampled, and filled into a 33-cubed cube that is written as a .cube file and a report.">
+<img src="docs/images/derive.svg" width="720" alt="RAW is developed with neutral settings and the JPEG decoded; the pair is aligned, edges masked, sampled, and filled into a cube (17, 33 or 65 per side; 33 by default) that is written as a .cube file and a report.">
 
 The result previews on the current image and stays in memory until **Save to LUT Folder…**.
 
@@ -42,7 +42,7 @@ The report is a tone curve (R/G/B vs identity) plus saturation, sharpening, cove
 <details>
 <summary>How the cube is built</summary>
 
-The RAW is developed with the same default `CIRAWFilter` settings the rest of the app uses, so the LUT applies without a baseline mismatch. Both images are Lanczos-scaled onto a shared working extent (long edge capped at 3000 px — 200k samples don't get better from a 60 MP buffer) and aligned by luma cross-correlation. An edge mask on the JPEG keeps in-camera sharpening out of the color samples. Surviving pixels (~200k, from a 2M draw) fill a 33³ cube; empty cells are pulled from neighbors, then identity.
+The RAW is developed with the same default `CIRAWFilter` settings the rest of the app uses, so the LUT applies without a baseline mismatch. Both images are Lanczos-scaled onto a shared working extent (long edge capped at 3000 px — 200k samples don't get better from a 60 MP buffer) and aligned by luma cross-correlation. An edge mask on the JPEG keeps in-camera sharpening out of the color samples. Surviving pixels (~200k, from a 2M draw) fill the cube — 17³, 33³ or 65³, picked in the Derive sheet, 33³ by default; empty cells are pulled from neighbors, then identity.
 
 </details>
 
