@@ -7,9 +7,10 @@ import AppKit
 /// One of two entry points LUTzyKit exposes to the executable (the other is
 /// `LUTzyCommands`); everything else in the module stays internal.
 public struct ContentView: View {
-    /// Two engines: one for the screen and one for files, so an export never queues in front of a
-    /// preview frame. See `RenderEngine.export`.
-    @State private var viewModel = AppViewModel(engine: RenderEngine.shared, exportEngine: RenderEngine.export)
+    /// Two engines of this window's own: one for the screen and one for files, so an export never
+    /// queues in front of a preview frame, and another window never evicts this one's decoded image.
+    /// See `AppViewModel.forWindow()`.
+    @State private var viewModel = AppViewModel.forWindow()
     @State private var photosSelection: [PhotosPickerItem] = []
     @Environment(\.appearsActive) private var appearsActive
 

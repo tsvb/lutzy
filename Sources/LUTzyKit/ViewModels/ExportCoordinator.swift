@@ -62,7 +62,7 @@ final class ExportCoordinator {
     /// without anything having to clear this.
     private(set) var lastExport: (message: String, location: URL)?
 
-    init(engine: any RenderEngining = RenderEngine.shared, defaults: UserDefaults = .standard) {
+    init(engine: any RenderEngining = RenderEngine.forExport(), defaults: UserDefaults = .standard) {
         self.engine = engine
         self.defaults = defaults
         // Launch default from Settings (⌘,). Read once: see `AppPreference`.

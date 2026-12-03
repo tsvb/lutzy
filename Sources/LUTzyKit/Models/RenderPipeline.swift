@@ -118,12 +118,20 @@ enum RenderPipeline {
         scale: RenderScale
     ) -> CIImage? {
         rawDevelop.apply(to: filter)
-
-        let factor = scale.factor(for: filter.nativeSize)
-        if factor < 1 {
-            filter.scaleFactor = Float(factor)
-        }
+        applyScale(scale, to: filter)
         return filter.outputImage
+    }
+
+    /// Set `filter.scaleFactor` for `scale`, on a fresh filter or on one `RenderEngine` is reusing.
+    ///
+    /// Written only when it differs, so a fresh filter rendered at native size is never touched —
+    /// exactly what `configure` did before a reused filter needed rescaling. A reused one must be
+    /// written even back up to 1.0: a pinch out to 100% would otherwise keep the last smaller factor.
+    static func applyScale(_ scale: RenderScale, to filter: CIRAWFilter) {
+        let factor = Float(scale.factor(for: filter.nativeSize))
+        if filter.scaleFactor != factor {
+            filter.scaleFactor = factor
+        }
     }
 
     /// Internal rather than private since Step 10a: `RenderEngine.rawCapabilities` builds a filter

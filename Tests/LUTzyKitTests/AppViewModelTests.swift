@@ -10,6 +10,25 @@ import simd
 @MainActor
 final class AppViewModelTests: TempDirectoryTestCase {
 
+    /// **Each window renders through its own engines.** They used to be two process-wide
+    /// `static let`s, and the screen engine's developed-source memo holds one image, so two windows
+    /// on different images evicted each other's every frame. `ContentView` builds its view model
+    /// with `forWindow()`; two calls must not share either engine, and a window's screen and export
+    /// engines must stay apart (an encode would otherwise hold the actor its preview waits on).
+    func testEachWindowGetsItsOwnEngines() throws {
+        let first = AppViewModel.forWindow()
+        let second = AppViewModel.forWindow()
+
+        let screenA = try XCTUnwrap(first.engine as? RenderEngine)
+        let screenB = try XCTUnwrap(second.engine as? RenderEngine)
+        let exportA = try XCTUnwrap(first.exportEngine as? RenderEngine)
+        let exportB = try XCTUnwrap(second.exportEngine as? RenderEngine)
+
+        XCTAssertFalse(screenA === screenB, "two windows must not share a screen engine")
+        XCTAssertFalse(exportA === exportB, "two windows must not share an export engine")
+        XCTAssertFalse(screenA === exportA, "an export must not queue in front of the window's preview")
+    }
+
     func testExportStatusReachesTheStatusBar() {
         let viewModel = AppViewModel()
         viewModel.export.onStatus?("Exported: photo.jpg")
