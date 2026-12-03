@@ -195,6 +195,61 @@ final class ExportCoordinatorTests: TempDirectoryTestCase {
         XCTAssertFalse(coordinator.isExporting)
     }
 
+    /// Two windows, each with its own coordinator, exporting the same image into one folder at the
+    /// same time (B26). Both used to choose `a.png` before encoding, and the later write replaced
+    /// the earlier. Now each takes its name as it writes, so both files survive.
+    func testTwoWindowsExportingIntoOneFolderKeepBothFiles() async throws {
+        let first = FakeRenderEngine(), second = FakeRenderEngine()
+        await first.gateEncodes()
+        await second.gateEncodes()
+        let windowA = ExportCoordinator(engine: first), windowB = ExportCoordinator(engine: second)
+        windowA.format = .png
+        windowB.format = .png
+        let items = try makeSources(["a"])
+        let folder = try destinationFolder()
+
+        let a = Task { await windowA.performBatchExport(items, document: EditDocument(), lut: nil, to: folder) }
+        let b = Task { await windowB.performBatchExport(items, document: EditDocument(), lut: nil, to: folder) }
+        // Both are mid-encode: under the old code, both had already chosen `a.png` by now.
+        try await waitUntil {
+            let parked = await first.parkedEncodeCount + second.parkedEncodeCount
+            return parked == 2
+        }
+        await first.releaseEncodes()
+        let outcomeA = await a.value
+        await second.releaseEncodes()
+        let outcomeB = await b.value
+
+        XCTAssertEqual(outcomeA, .init(exported: 1, failed: 0, total: 1))
+        XCTAssertEqual(outcomeB, .init(exported: 1, failed: 0, total: 1))
+        let written = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        XCTAssertEqual(written, ["a 2.png", "a.png"], "neither window may replace the other's file")
+    }
+
+    /// A file that appears under the export's name while the image is encoding — a ⌘S from another
+    /// window, another app — is left alone, and the export takes the next name.
+    func testAFileThatAppearsDuringTheEncodeIsNotOverwritten() async throws {
+        let fake = FakeRenderEngine()
+        await fake.gateEncodes()
+        let coordinator = ExportCoordinator(engine: fake)
+        coordinator.format = .png
+        let folder = try destinationFolder()
+        let run = Task {
+            await coordinator.performBatchExport(try self.makeSources(["a"]), document: EditDocument(),
+                                                 lut: nil, to: folder)
+        }
+        try await waitUntil { await fake.parkedEncodeCount == 1 }
+
+        let theirs = folder.appendingPathComponent("a.png")
+        try Data("theirs".utf8).write(to: theirs)
+        await fake.releaseEncodes()
+        let outcome = try await run.value
+
+        XCTAssertEqual(outcome, .init(exported: 1, failed: 0, total: 1))
+        XCTAssertEqual(try Data(contentsOf: theirs), Data("theirs".utf8))
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("a 2.png")), Data("fake-PNG".utf8))
+    }
+
     /// Each item's own develop replaces the batch document's (Step 11); an item without one keeps
     /// the document's. The look — here an adjustment — goes to every image either way.
     func testBatchExportRendersEachItemWithItsOwnDevelop() async throws {

@@ -112,9 +112,10 @@ final class ExportCoordinator {
     ///
     /// Only the toolbar's Export All button was disabled during an export; ⌘S and ⌘⇧E were not.
     /// Two overlapping runs shared `isCancelingBatch`, cleared each other's `isExporting` (hiding a
-    /// running batch's Cancel button), and could both pick the same `uniqueExportURL`, which is
-    /// checked before the encode's `await` and written after it. One export at a time closes all
-    /// three. The menu items are disabled during an export too (`ExportMenuItems`), but this guard
+    /// running batch's Cancel button), and could both pick the same export name, which was then
+    /// chosen before the encode's `await` and written after it. One export at a time closed all
+    /// three; the name is now also taken only as the file lands (`writeUniqueExport`), which is what
+    /// covers two *windows*, each with its own coordinator. The menu items are disabled during an export too (`ExportMenuItems`), but this guard
     /// is what holds: it covers every caller, not only the menu.
     private func refuseIfBusy() -> Bool {
         guard isExporting else { return false }
@@ -260,7 +261,6 @@ final class ExportCoordinator {
             }
             if let source = Self.source(for: item) {
                 let base = Self.exportBaseName(source: item.name, lut: lut)
-                let dest = uniqueExportURL(in: folder, base: base, ext: fmt.fileExtension)
                 var itemDocument = document
                 if let develop = item.develop { itemDocument.rawDevelop = develop }
                 do {
@@ -269,7 +269,8 @@ final class ExportCoordinator {
                         format: fmt, quality: CGFloat(options.jpegQuality), space: .current,
                         metadata: options.metadataPolicy
                     )
-                    try await Self.write(data, to: dest)
+                    // Named as it is written, not before the encode: see `writeUniqueExport`.
+                    try await Self.write(data, into: folder, base: base, ext: fmt.fileExtension)
                     exported += 1
                 } catch {
                     failed += 1
@@ -322,6 +323,15 @@ final class ExportCoordinator {
         try await Task.detached(priority: .userInitiated) { try data.write(to: url, options: .atomic) }.value
     }
 
+    /// Export All's write: off the main actor like `write(_:to:)`, and under the first free name
+    /// in `folder` at the moment the file lands. Returns where that was.
+    @discardableResult
+    private static func write(_ data: Data, into folder: URL, base: String, ext: String) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            try writeUniqueExport(data, in: folder, base: base, ext: ext)
+        }.value
+    }
+
     /// How to reproduce a batch item, as an `ImageSource`.
     ///
     /// `nativeExtent` is `.zero` because a batch export never measures one: the extent exists so a
@@ -352,16 +362,79 @@ final class ExportCoordinator {
 
 // MARK: - Naming helpers
 
-/// A non-colliding `base.ext` URL inside `folder`, appending " 2", " 3", …
-/// when a file of that name already exists. Free function (not `@MainActor`)
-/// so it can be called from the off-actor batch export task.
-func uniqueExportURL(in folder: URL, base: String, ext: String) -> URL {
+/// Write `data` into `folder` as `base.ext` — or `base 2.ext`, `base 3.ext`, … — under the first name
+/// that is free **when the file lands**, and return where it went.
+///
+/// Export All used to choose the name before the encode's `await` and write after it, with
+/// `.atomic`, which replaces whatever is there. Two windows exporting into one folder each have their
+/// own `ExportCoordinator`, so both chose `photo.jpg` and the later write quietly replaced the earlier
+/// (B26). Anything else saving into the folder mid-encode — a ⌘S from another window, another app —
+/// was replaced the same way. Now the name is taken at the instant of the write, by a rename that
+/// fails rather than replaces: nothing that is already in the folder is ever overwritten.
+///
+/// Still all-or-nothing: the bytes go to a hidden staging file in the same folder first and are
+/// renamed into place, so a quit or a failure never leaves a truncated image under the export's
+/// name. `nonisolated` and synchronous: it is file-system work, run from a detached task.
+///
+/// `renameExclusively` is the step that claims a name; tests inject one to reach the fallback.
+nonisolated func writeUniqueExport(
+    _ data: Data,
+    in folder: URL,
+    base: String,
+    ext: String,
+    renameExclusively: (_ from: String, _ to: String) -> Int32 = renameWithoutReplacing
+) throws -> URL {
     let fm = FileManager.default
-    var candidate = folder.appendingPathComponent("\(base).\(ext)")
-    var n = 2
-    while fm.fileExists(atPath: candidate.path) {
-        candidate = folder.appendingPathComponent("\(base) \(n).\(ext)")
+    let staging = folder.appendingPathComponent(".lutzy-\(UUID().uuidString).partial")
+    try data.write(to: staging, options: .withoutOverwriting)
+    var placed = false
+    defer { if !placed { try? fm.removeItem(at: staging) } }
+
+    var n = 1
+    while true {
+        let candidate = folder.appendingPathComponent(n == 1 ? "\(base).\(ext)" : "\(base) \(n).\(ext)")
+        // A name already on disk is skipped without trying it, so a folder of earlier exports
+        // costs a `stat` per name rather than a failed rename.
+        if !fm.fileExists(atPath: candidate.path) {
+            switch renameExclusively(staging.path, candidate.path) {
+            case 0:
+                placed = true
+                return candidate
+            case EEXIST:
+                break  // taken since the check: try the next name
+            case ENOTSUP, EINVAL:
+                // A volume without exclusive rename (some network and FAT volumes).
+                if try claimThenReplace(staging, at: candidate) {
+                    placed = true
+                    return candidate
+                }
+            case let code:
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+        }
         n += 1
     }
-    return candidate
+}
+
+/// `rename(2)` that fails with `EEXIST` instead of replacing an existing file. Returns 0 or `errno`.
+nonisolated func renameWithoutReplacing(_ from: String, _ to: String) -> Int32 {
+    renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+}
+
+/// The fallback for a volume without `RENAME_EXCL`: claim the name by creating it exclusively
+/// (`O_EXCL`, which every volume honors), then rename the staged file over that empty claim — our own
+/// file, so the replace is safe and the result is still atomic. `false` if the name was taken.
+private nonisolated func claimThenReplace(_ staging: URL, at candidate: URL) throws -> Bool {
+    let fd = open(candidate.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+    if fd < 0 {
+        if errno == EEXIST { return false }
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+    close(fd)
+    if rename(staging.path, candidate.path) != 0 {
+        let code = errno
+        unlink(candidate.path)
+        throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    }
+    return true
 }
