@@ -84,14 +84,22 @@ final class PreviewSchedulingTests: TempDirectoryTestCase {
         let previous = try XCTUnwrap(viewModel.sourceURL)
 
         await fake.gatePreviews()
-        // Large enough that its decode is still running when the edit's render starts.
+        let atRest = await fake.previewRequests.count
         let next = try Fixtures.writeGradientPNG(width: 2400, height: 1600, named: "next.png", in: tempDirectory)
         viewModel.openImage(url: next)
         viewModel.adjustmentBinding(for: .exposure).wrappedValue = 0.5
-        try await waitUntil("a render to park") { await fake.parkedPreviewCount == 1 }
-        let parked = await fake.previewRequests.last?.source?.backing
-        XCTAssertEqual(parked, .url(previous),
+
+        // **The first request after the edit is always the previous image's — not a race.** Both
+        // tasks are queued on the main actor in this turn, the load first: it only *starts* the
+        // decode before suspending, and the edit's loop then runs and asks for the image still in
+        // `imageSource`. The decode's result can only come back to the main actor after that.
+        // (This test used to wait for exactly one parked render and read the *last* request; on a
+        // fast runner the decode finished, more renders parked, and both assumptions broke.)
+        try await waitUntil("the edit's render") { await fake.previewRequests.count > atRest }
+        let first = await fake.previewRequests[atRest]
+        XCTAssertEqual(first.source?.backing, .url(previous),
                        "precondition: the edit's render must be of the previous image, or this proves nothing")
+        XCTAssertEqual(first.document.adjustments, [.exposure(ev: 0.5)])
 
         try await waitUntil("the next image to load") { viewModel.sourceName == "next.png" }
         // With the edit applied: the comparison baseline strips adjustments and starts its own loop
