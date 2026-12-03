@@ -347,6 +347,38 @@ final class ExportCoordinatorTests: TempDirectoryTestCase {
         )
     }
 
+    /// **A pending cancel is not overwritten by the next progress line.** Cancel lands while an
+    /// image is encoding; that image finishes, and the loop used to report "Exporting 1 of 3…" over
+    /// "Canceling after this image…" before stopping. In the app the summary follows in the same
+    /// main-actor turn, so the overwrite was never drawn — but the status stream should say what is
+    /// happening, and the next caller of `onStatus` may not be so lucky with timing.
+    func testAPendingCancelIsNotOverwrittenByProgress() async throws {
+        let fake = FakeRenderEngine()
+        await fake.gateEncodes()
+        let coordinator = ExportCoordinator(engine: fake)
+        coordinator.format = .png
+        var statuses: [String] = []
+        coordinator.onStatus = { statuses.append($0) }
+
+        let folder = try destinationFolder()
+        let items = try makeSources(["a", "b", "c"])
+        let batch = Task {
+            await coordinator.performBatchExport(items, document: EditDocument(), lut: nil, to: folder)
+        }
+        try await waitUntil { await fake.parkedEncodeCount == 1 }   // image 1 is mid-encode
+        coordinator.cancelBatchExport()
+        await fake.releaseEncodes()
+        let outcome = await batch.value
+
+        XCTAssertTrue(outcome.canceled)
+        XCTAssertEqual(outcome.exported, 1, "the image in flight finishes and is kept")
+        let afterCancel = statuses.drop { $0 != "Canceling after this image…" }
+        XCTAssertEqual(Array(afterCancel), [
+            "Canceling after this image…",
+            "Canceled — exported 1 of 3 to out",
+        ])
+    }
+
     // MARK: - Helpers
 
     private func waitUntil(

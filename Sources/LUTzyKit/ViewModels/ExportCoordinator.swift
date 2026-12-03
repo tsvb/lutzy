@@ -280,7 +280,11 @@ final class ExportCoordinator {
 
             let done = index + 1
             batchProgress = Double(done) / Double(total)
-            onStatus?("Exporting \(done) of \(total)…")
+            // Once a cancel is pending the status bar says so, and a progress line must not take
+            // its place: "Exporting 2 of 5…" reads as though the batch is carrying on.
+            if !isCancelingBatch {
+                onStatus?("Exporting \(done) of \(total)…")
+            }
         }
 
         let outcome = BatchOutcome(exported: exported, failed: failed, total: total, canceled: canceled)
