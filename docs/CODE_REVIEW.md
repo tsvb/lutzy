@@ -437,8 +437,10 @@ Return took ⌘Z away from the image. What remains, all Low:
 - **⌘Z in a text field needs image history.** The Undo item is enabled by `canUndo`; which view has
   focus is not something the menu can observe. With nothing to undo on the image, typing in the
   search field cannot be undone either.
-- **Option-click reset can leave an extra step.** The slider jumps to the clicked point inside its
-  editing session, and the reset records a second step after it.
+- ~~**Option-click reset can leave an extra step.** The slider jumps to the clicked point inside its
+  editing session, and the reset records a second step after it.~~ **[not a defect]** (12/2026):
+  checked in the running app — an option-click on a slider off neutral is undone by one ⌘Z. The
+  reset lands while the click's editing session is still open, so it folds into the jump's step.
 - ~~**A drag that ends where it started still clears Redo**, since `record` clears it on every tick.~~
   **[fixed]** (12/2026): a new step sets the redo history aside, `finishStep` restores it if the step
   is dropped as moving nothing, and a change that opens no step leaves it alone.
@@ -452,8 +454,10 @@ Return took ⌘Z away from the image. What remains, all Low:
   moved from export to drop. That it runs off the main actor is not observable in a test; what is
   pinned is that the key is the right one: `LibraryScanTests.testARescanFindsTheKeptImageHoweverItsPathIsSpelled`
   and `EditHistoryTests.testASymlinkedImageKeepsItsDevelopThroughExportAll`.
-- **Unverified in a UI session:** that `Slider` reports `onEditingChanged(true)` before its first
-  value (if not, every drag is two steps), and how `@FocusedValue` behaves while a sheet is up.
+- **Unverified in a UI session:** ~~that `Slider` reports `onEditingChanged(true)` before its first
+  value (if not, every drag is two steps)~~ — settled by the option-click check above: had the
+  session opened after the click's first value, that value would have been a step of its own and
+  one ⌘Z could not have undone it. Still open: how `@FocusedValue` behaves while a sheet is up.
 - ~~**Two windows exporting into one folder** can still pick the same name — each window has its own
   `ExportCoordinator` — and with `.atomic` the later write replaces the earlier quietly.~~
   **[fixed]** (12/2026): Export All takes its name as the file lands, not before the encode.
