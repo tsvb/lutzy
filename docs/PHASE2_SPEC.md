@@ -509,7 +509,7 @@ least one section, which is most of why it was so long.
   colorNoiseReduction, luminanceNoiseReduction, lensCorrection — and should gate its knob.
 - `gamutMappingEnabled` is settable.
 - EDR is a **single** knob, `extendedDynamicRangeAmount` (0...2), with no availability macro — callable
-  **unguarded** on the macOS 14 target. There is no `isEDRModeEnabled` / `enableEDR`.
+  **unguarded** (on the macOS 14 target this was written against, and so on today's macOS 26). There is no `isEDRModeEnabled` / `enableEDR`.
 - Highlight recovery is the **only** knob needing `#available`. The header marks it `16_0`, which the
   Swift importer maps onto the renumbered **macOS 26** — `#available(macOS 26, *)` is what the
   compiler enforces, so that is what the code says. Every *other* property carries no per-property
@@ -534,10 +534,13 @@ least one section, which is most of why it was so long.
 - `CubeLUT.id` is a `String` (file path, or `derived://…`). A `LUTID` wrapping `UUID` will not compile
   against it and would break resolution across rescans.
 - `CGImage` is not `Sendable`; use `sending`.
-- EXIF/ICC **cannot** be injected through `CIImageRepresentationOption` — that enum has no
-  `kCGImageProperty*` channel. Metadata needs `CGImageDestination`, which is why it is Step 12.
-  Note images are now baked upright at load, so a metadata path must force output `orientation = 1`
-  rather than copying the source tag onto already-rotated pixels.
+- ~~EXIF/ICC **cannot** be injected through `CIImageRepresentationOption`… Metadata needs
+  `CGImageDestination`.~~ **Wrong, corrected 11/2026** (see the Step 12 row and `CODE_REVIEW.md` §2):
+  Core Image's encoders embed the working space's ICC profile and write whatever is in the encoded
+  image's `properties`, so `RenderEngine.encode` sets those (`ExportMetadata`) and no
+  `CGImageDestination` is involved. Images are baked upright at load, so the orientation tag is
+  **dropped** rather than copied onto already-rotated pixels — absent reads as upright, which is
+  what forcing `orientation = 1` would have said.
 - `PreviewView` has no undefined symbol and no FIXME. The original draft argued with itself about this
   across four sections. It compiles; it always did.
 - `CIFilterBuiltins.h` documents no parameter ranges, only prose — the numbers live in the runtime

@@ -415,8 +415,11 @@ this list, are done.) Everything in
 this section that was a *defect* or a *stale claim* is marked fixed below.
 
 - ~~**No tests, anywhere.**~~ **[fixed]** — the package is now split into `LUTzyKit` plus a thin `@main`
-  executable, with `swift test` wired into CI. The split landed **61** XCTest cases; the suite stands
-  at **322** across 32 test classes at HEAD (22 skip without a DNG, 3 with one present). Fixtures are generated, never
+  executable, with `swift test` wired into CI. The split landed **61** XCTest cases. The current count is
+  whatever `swift test` prints — this entry used to carry one (322 across 32 classes), and it was
+  stale within a few PRs, which is §4c's lesson about hardcoded numbers. What does not change: the
+  RAW-gated tests skip without `realworldtest/` (always, on CI), and `PreviewCostBenchmark` skips
+  without `LUTZY_BENCH`. Fixtures are generated, never
   committed. Coverage is deliberately concentrated where the review found real defects: the `.cube`
   parser, the orientation load path, cube assembly, the async scans, and export naming.
 
@@ -594,11 +597,12 @@ hardest, and pass 1 never opened it.
 - The Features section and the `⌘I` shortcut row documented a one-tab histogram/EXIF inspector. It has
   had three tabs since Step 10b. §4b fixed the *in-app* twin of this and left the README, because the
   README was not on anyone's list.
-- "188 tests" (322 at HEAD), and the skip breakdown was absent.
+- "188 tests", and the skip breakdown was absent. (The README no longer carries a count at all.)
 - **The build section promised what no build path delivers**: "full app behavior, icon, and App
   Sandbox" from Xcode. `Package.swift:26` excludes both `Assets.xcassets` and `LUTzy.entitlements`
-  from the target, `AppIcon.appiconset` holds no images, and there is no `Info.plist` or bundle
-  identifier anywhere — so both paths build a bare SwiftPM executable. The knock-on: the Features
+  from the target and there is no `Info.plist` or bundle identifier — so both paths build a bare
+  SwiftPM executable. (This entry and `CLAUDE.md` also said the appiconset "holds no images"; it has
+  ten, which `scripts/release-dmg.sh` turns into the bundle icon. Corrected 12/2026.) The knock-on: the Features
   claim that folder access "survives restarts through App Sandbox security-scoped bookmarks" is
   unreachable from any documented build. `CLAUDE.md:9` carried the identical line and survived a
   commit that edited that same file. Both now say what is actually true.

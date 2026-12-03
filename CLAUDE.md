@@ -8,9 +8,13 @@ LUTzy is a native **macOS 26+** app (**Swift 6 language mode**, SwiftUI + Core I
 - Run (fast iteration; no sandbox/icon): `swift run`
 - In Xcode (better debugger, same executable): open `Package.swift` and Run. **This does not produce
   an icon or a sandboxed app** — `Package.swift` excludes `Assets.xcassets` and `LUTzy.entitlements`
-  from the target, the appiconset holds no images, and there is no `Info.plist` or bundle identifier,
-  so both paths build a bare SwiftPM executable. Security-scoped bookmark persistence is therefore
-  inactive in both. Wiring it up needs an Xcode app target that does not exist yet.
+  from the target and there is no `Info.plist` or bundle identifier, so both paths build a bare
+  SwiftPM executable.
+- Release: `scripts/release-dmg.sh <version>` is the only path that builds a real `LUTzy.app`. It wraps
+  the universal release executable in a bundle with an `Info.plist`, the icon (the appiconset's ten
+  PNGs, via `iconutil`) and `Credits.rtf`, signs it with the hardened runtime, notarizes, and packages
+  a DMG. It does **not** apply `LUTzy.entitlements`, so no build is sandboxed; that still needs an
+  Xcode app target that does not exist yet.
 - Tests: `swift test`. CI runs debug build → tests → release build.
 
 **SDK and deployment target are different things — don't conflate them.** CI runs on GitHub's
