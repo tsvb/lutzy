@@ -443,12 +443,27 @@ Return took ⌘Z away from the image. What remains, all Low:
   **[fixed]** (12/2026): a new step sets the redo history aside, `finishStep` restores it if the step
   is dropped as moving nothing, and a change that opens no step leaves it alone.
   `EditDocumentStoreTests.testADragThatEndsWhereItStartedKeepsRedo` and its `EditHistoryTests` twin.
-- **Symlink resolution on the main actor.** `loadFromFolder(_:keeping:)` and `batchExportRequest`
-  resolve paths per item there; on a slow volume that is the stall the scan moved off-main to avoid.
+- ~~**Symlink resolution on the main actor.** `loadFromFolder(_:keeping:)` and `batchExportRequest`
+  resolve paths per item there; on a slow volume that is the stall the scan moved off-main to avoid.~~
+  **[fixed]** (12/2026): each `ImageCollection.Item` carries its `ImageKey`, made by the same
+  `ImageKey.init(fileURL:)` `openImage(url:)` uses, and a folder scan builds it off the main actor
+  along with the row to keep selected; `batchExportRequest` reads it and resolves nothing. A
+  multi-file *drop* (`adopt(urls:)`) still resolves its keys on the main actor — the same calls,
+  moved from export to drop. That it runs off the main actor is not observable in a test; what is
+  pinned is that the key is the right one: `LibraryScanTests.testARescanFindsTheKeptImageHoweverItsPathIsSpelled`
+  and `EditHistoryTests.testASymlinkedImageKeepsItsDevelopThroughExportAll`.
 - **Unverified in a UI session:** that `Slider` reports `onEditingChanged(true)` before its first
   value (if not, every drag is two steps), and how `@FocusedValue` behaves while a sheet is up.
-- **Two windows exporting into one folder** can still pick the same name — each window has its own
-  `ExportCoordinator` — and with `.atomic` the later write replaces the earlier quietly.
+- ~~**Two windows exporting into one folder** can still pick the same name — each window has its own
+  `ExportCoordinator` — and with `.atomic` the later write replaces the earlier quietly.~~
+  **[fixed]** (12/2026): Export All takes its name as the file lands, not before the encode.
+  `writeUniqueExport` stages the bytes in a hidden file in the folder and renames them into place
+  with `RENAME_EXCL`, moving to the next name if one is taken; a volume without exclusive rename
+  claims the name with `O_EXCL` instead. Nothing already in the folder is overwritten, whoever put
+  it there. `ExportCoordinatorTests.testTwoWindowsExportingIntoOneFolderKeepBothFiles`,
+  `testAFileThatAppearsDuringTheEncodeIsNotOverwritten`, and `ExportNamingTests` for the rename
+  race and the fallback. A single export (⌘S) still writes where its save panel said, which asked
+  before replacing.
 
 ---
 

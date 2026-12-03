@@ -16,6 +16,22 @@ final class ImageCollection {
         /// Relative directory from the source-folder root ("" for top level).
         /// Drives the grouped file browser; empty for Photos imports.
         var subfolder: String = ""
+        /// Which image's edits this is: what `openImage(url:)` keys the file by, worked out once
+        /// here. Resolving a path is a file-system call per item, and Export All needs every
+        /// item's key — so a folder scan, which builds its items off the main actor, resolves them
+        /// there rather than leaving it to the export's main-actor snapshot (B26). Made by
+        /// `ImageKey.init(fileURL:)` on the same URL, never derived more cheaply: a file that is
+        /// itself a symlink would then get a different key and lose its develop on export.
+        let key: ImageKey
+
+        init(url: URL?, displayName: String, thumbnail: NSImage? = nil, imageData: Data?, subfolder: String = "") {
+            self.url = url
+            self.displayName = displayName
+            self.thumbnail = thumbnail
+            self.imageData = imageData
+            self.subfolder = subfolder
+            self.key = url.map(ImageKey.init(fileURL:)) ?? .imported(id)
+        }
     }
 
     var items: [Item] = []
@@ -139,10 +155,16 @@ final class ImageCollection {
         isActive = false
 
         scanTask = Task {
-            let scanned = await Task.detached { Self.scanFolder(url) }.value
+            // The row to select is found off the main actor too: matching `keeping` resolves a path,
+            // and doing it per item on the main actor was the stall the scan moved off it to avoid.
+            let (scanned, selected) = await Task.detached {
+                let items = Self.scanFolder(url)
+                let kept = keeping.map(ImageKey.init(fileURL:))
+                return (items, items.firstIndex { $0.key == kept } ?? 0)
+            }.value
             guard !Task.isCancelled else { return false }
             self.items = scanned
-            self.selectedIndex = scanned.firstIndex { Self.isSameFile($0.url, keeping) } ?? 0
+            self.selectedIndex = selected
             self.isActive = !scanned.isEmpty
             self.generateThumbnails()
             return true
@@ -150,7 +172,7 @@ final class ImageCollection {
     }
 
     /// The blocking half of `loadFromFolder`. `nonisolated` so it can run on a
-    /// background executor — it touches no instance state.
+    /// background executor — it touches no instance state. Each item's `key` is resolved here.
     private nonisolated static func scanFolder(_ url: URL) -> [Item] {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
@@ -217,6 +239,10 @@ final class ImageCollection {
     /// Adopt a set of files — several images dropped at once — as the collection, in the order
     /// given. There is no source folder: like a Photos import, this is a one-off set, so the
     /// persisted folder bookmark is untouched and `sourceFolderURL` is cleared.
+    ///
+    /// Unlike a folder scan, this resolves each item's `key` on the main actor. It is the same
+    /// number of calls Export All used to make there, moved to the drop, and for files the user has
+    /// just dragged in — not a folder restored at launch from a volume that may be slow to answer.
     func adopt(urls: [URL]) {
         thumbnailTask?.cancel()
         scanTask?.cancel()
