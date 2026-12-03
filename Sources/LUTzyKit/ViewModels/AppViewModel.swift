@@ -486,8 +486,20 @@ final class AppViewModel {
             case .failure(let error):
                 self.isLoading = false
                 self.presentError("Error: \(error.localizedDescription)")
+                // The image on screen stays, so its renders must too. `cancelPreviewRenders()` above
+                // ran before anyone knew this decode would fail, and an edit whose render it cut
+                // short would otherwise never draw: the preview would sit one edit behind
+                // `document`, beside an image that never left. Same shape as B15, and the same
+                // rule: restart what describes the image still displayed.
+                self.scheduleOriginalPreview()
+                self.schedulePreview()
 
             case .success(let ci):
+                // An edit, resize or pan made while this file was decoding started a loop on the
+                // *previous* image. Left running, the new image would wait for that frame, which
+                // would then be published as though it were current. Cancel it before the source
+                // changes, so the loops scheduled below start on the new image at once.
+                self.cancelPreviewRenders()
                 self.sourceImage = ci
                 self.sourceURL = url
                 self.sourceName = name
@@ -640,8 +652,23 @@ final class AppViewModel {
     }
 
     /// Re-scan the current source folder for added/removed files.
+    /// ⌘R: rescan the source folder, keeping the image on screen selected.
+    ///
+    /// The rescan used to reset the selection to the first row and reopen nothing, so the browser
+    /// highlighted one image while the canvas showed another. Now the image on screen stays
+    /// selected wherever the rescan put it; if it is gone from the folder, the first image opens,
+    /// as it would for a freshly chosen folder.
     func refreshSource() {
-        collection.refresh()
+        guard collection.sourceFolderURL != nil else { return }
+        let onScreen = sourceURL
+        collection.refresh(keeping: onScreen)
+        Task {
+            guard await collection.scanCompletion(),
+                  let selected = collection.selectedItem?.url,
+                  !ImageCollection.isSameFile(selected, onScreen)
+            else { return }
+            selectCollectionImage(at: collection.selectedIndex)
+        }
     }
 
     func selectCollectionImage(at index: Int) {

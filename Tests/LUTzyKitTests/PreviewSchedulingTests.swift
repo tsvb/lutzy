@@ -43,6 +43,75 @@ final class PreviewSchedulingTests: TempDirectoryTestCase {
         for _ in 0..<200 { await Task.yield() }
     }
 
+    // MARK: - Across opens
+
+    /// A failed open leaves the image on screen, so it must leave that image's renders running too.
+    /// `load()` cancels both loops before it knows the decode will fail, and only the success branch
+    /// used to start them again — so an edit whose render was in flight never drew, and the preview
+    /// sat one edit behind `document` beside an image that never left. Same shape as B15.
+    func testAFailedOpenStillDrawsTheEditItCutShort() async throws {
+        let fake = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: fake)
+        try await openAndSettle(viewModel, fake)
+        let shown = viewModel.previewNSImage
+
+        await fake.gatePreviews()
+        viewModel.adjustmentBinding(for: .exposure).wrappedValue = 0.5
+        try await waitUntil("the edit's render to park") { await fake.parkedPreviewCount == 1 }
+
+        let broken = tempDirectory.appendingPathComponent("broken.png")
+        try Data("not an image".utf8).write(to: broken)
+        viewModel.openImage(url: broken)
+        try await waitUntil("the failed open to report") { viewModel.errorMessage != nil }
+
+        // The open cancelled the parked render, which will discard its frame on waking. Only a
+        // render restarted after the failure can put the edit on screen.
+        try await waitUntil("the edit to be rendered again") {
+            await fake.previewRequests.filter { $0.document.adjustments == [.exposure(ev: 0.5)] }.count == 2
+        }
+        await fake.releasePreviews()
+        try await waitUntil("the edit to reach the screen") { viewModel.previewNSImage !== shown }
+    }
+
+    /// An edit made while the next image decodes starts a render of the image being left. On
+    /// success that render is cancelled, so the new image is asked for at once rather than after a
+    /// frame of the old one lands — a frame that would have been published as though it were
+    /// current.
+    func testANewImageDoesNotWaitForAFrameOfThePreviousOne() async throws {
+        let fake = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: fake)
+        try await openAndSettle(viewModel, fake)
+        let previous = try XCTUnwrap(viewModel.sourceURL)
+
+        await fake.gatePreviews()
+        let atRest = await fake.previewRequests.count
+        let next = try Fixtures.writeGradientPNG(width: 2400, height: 1600, named: "next.png", in: tempDirectory)
+        viewModel.openImage(url: next)
+        viewModel.adjustmentBinding(for: .exposure).wrappedValue = 0.5
+
+        // **The first request after the edit is always the previous image's — not a race.** Both
+        // tasks are queued on the main actor in this turn, the load first: it only *starts* the
+        // decode before suspending, and the edit's loop then runs and asks for the image still in
+        // `imageSource`. The decode's result can only come back to the main actor after that.
+        // (This test used to wait for exactly one parked render and read the *last* request; on a
+        // fast runner the decode finished, more renders parked, and both assumptions broke.)
+        try await waitUntil("the edit's render") { await fake.previewRequests.count > atRest }
+        let first = await fake.previewRequests[atRest]
+        XCTAssertEqual(first.source?.backing, .url(previous),
+                       "precondition: the edit's render must be of the previous image, or this proves nothing")
+        XCTAssertEqual(first.document.adjustments, [.exposure(ev: 0.5)])
+
+        try await waitUntil("the next image to load") { viewModel.sourceName == "next.png" }
+        // With the edit applied: the comparison baseline strips adjustments and starts its own loop
+        // on the new image regardless, so only the graded loop can issue this request.
+        try await waitUntil("the next image's graded render while the old frame is still parked") {
+            await fake.previewRequests.contains {
+                $0.source?.backing == .url(next) && $0.document.adjustments == [.exposure(ev: 0.5)]
+            }
+        }
+        await fake.releasePreviews()
+    }
+
     // MARK: - Latest wins
 
     /// **The coalescing clause.** Edits made while a render is in flight must not each queue a

@@ -282,6 +282,46 @@ final class LibraryScanTests: TempDirectoryTestCase {
         XCTAssertEqual(collection.items.count, 1)
     }
 
+    /// ⌘R keeps the image on screen selected, wherever the rescan puts it. It used to reset the
+    /// selection to the first row and reopen nothing, so the browser highlighted one image while
+    /// the canvas showed another.
+    func testARescanKeepsTheGivenImageSelected() async throws {
+        let collection = ImageCollection()
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "b.jpg", in: tempDirectory)
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "c.jpg", in: tempDirectory)
+        collection.loadFromFolder(tempDirectory)
+        await collection.scanCompletion()
+        collection.selectedIndex = 1
+        let onScreen = try XCTUnwrap(collection.selectedItem?.url)
+        XCTAssertEqual(onScreen.lastPathComponent, "c.jpg")
+
+        // A new file sorts in front, so the image on screen moves down a row.
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)
+        collection.loadFromFolder(tempDirectory, keeping: onScreen)
+        await collection.scanCompletion()
+
+        XCTAssertEqual(collection.selectedIndex, 2)
+        XCTAssertEqual(collection.selectedItem?.url?.lastPathComponent, "c.jpg")
+    }
+
+    /// If the image on screen is gone, the rescan falls back to the first row — and the view model
+    /// then opens it, since the canvas is showing a file the folder no longer has.
+    func testARescanFallsBackToTheFirstImageWhenTheKeptOneIsGone() async throws {
+        let collection = ImageCollection()
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)
+        let doomed = try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "b.jpg", in: tempDirectory)
+        collection.loadFromFolder(tempDirectory)
+        await collection.scanCompletion()
+        collection.selectedIndex = 1
+
+        try FileManager.default.removeItem(at: doomed)
+        collection.loadFromFolder(tempDirectory, keeping: doomed)
+        await collection.scanCompletion()
+
+        XCTAssertEqual(collection.selectedIndex, 0)
+        XCTAssertFalse(ImageCollection.isSameFile(collection.selectedItem?.url, doomed))
+    }
+
     func testClearDropsBrowsingStateButKeepsNothingStale() async throws {
         let collection = ImageCollection()
         try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)

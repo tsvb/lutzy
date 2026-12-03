@@ -367,6 +367,44 @@ collection level, with the converse (an undisturbed scan reports that it publish
 model's use of that flag has no test of its own: reaching it means `openSourceFolder`, which writes
 a real security-scoped bookmark into `UserDefaults`.
 
+### B21 — A failed open left the preview one edit behind · Low · [fixed]
+
+B15's shape, one level over. `load()` cancels both render loops before decoding, and only the
+`.success` branch started them again. An edit whose render was in flight when an unreadable file
+was opened never drew: the cancelled render discards its frame on waking, so the preview sat one edit
+behind `document` beside the image that never left. **Fix:** the `.failure` branch reschedules both
+loops — restart what describes the image still displayed, as B15 did for the probe.
+`PreviewSchedulingTests.testAFailedOpenStillDrawsTheEditItCutShort`.
+
+### B22 — A new image waited for a frame of the one it replaced · Low · [fixed]
+
+An edit, resize or pan made while the next file decoded started a loop on the image being left. On
+success, `schedulePreview()` saw that loop running and only bumped its generation, so the new image
+was not asked for until the old frame landed — and that frame was then published as though it were
+current. **Fix:** the `.success` branch cancels the loops before publishing the new source.
+`PreviewSchedulingTests.testANewImageDoesNotWaitForAFrameOfThePreviousOne`, whose first version
+passed against the unfixed code: the comparison baseline starts its own loop on the new image
+regardless, and the test accepted that request as the graded one. It now requires the edit in the
+request, which the baseline strips.
+
+### B23 — ⌘R moved the selection to the first row and left the canvas alone · Low · [fixed]
+
+`refresh()` rescanned through `loadFromFolder`, which reset `selectedIndex` to 0 and reopened
+nothing, so the browser highlighted one image while the canvas showed another. **Fix:** the rescan
+keeps the image on screen selected wherever it now sorts (`loadFromFolder(_:keeping:)`), and if that
+file is gone, `refreshSource()` opens the first image. Pinned at the collection level in
+`LibraryScanTests`; the view model's half has no test, for B20's reason.
+
+### B24 — The browser highlights a file that failed to open · Low · [open]
+
+`selectCollectionImage` moves `selectedIndex` before the decode, and a failed decode leaves it there
+while the canvas still shows the previous image. **Deliberately not rolled back:** snapping the
+highlight back would make a corrupt file a wall, since the next → asks for it again, fails again,
+and never gets past. The highlight staying put is what lets ←/→ step over a broken file. The real
+defect is that the canvas does not say the highlighted file could not be opened, which is a UI
+decision. It does not block Step 11: a per-image store commits its key when an open *succeeds*,
+not when a row is selected.
+
 ---
 
 ## 2. Stubbed, incomplete, and dead

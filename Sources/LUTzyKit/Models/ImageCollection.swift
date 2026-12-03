@@ -95,10 +95,19 @@ final class ImageCollection {
         }
     }
 
-    /// Re-scan the current source folder (e.g. after files change on disk).
-    func refresh() {
+    /// Re-scan the current source folder (e.g. after files change on disk), keeping `keeping`
+    /// selected if the rescan still finds it.
+    func refresh(keeping: URL? = nil) {
         guard let url = sourceFolderURL else { return }
-        loadFromFolder(url)
+        loadFromFolder(url, keeping: keeping)
+    }
+
+    /// Whether two file URLs name the same file, however each was spelled. A scan's URLs come from
+    /// the enumerator, which may resolve `/var` to `/private/var` where another path did not.
+    nonisolated static func isSameFile(_ a: URL?, _ b: URL?) -> Bool {
+        guard let a, let b else { return false }
+        return a.standardizedFileURL.resolvingSymlinksInPath()
+            == b.standardizedFileURL.resolvingSymlinksInPath()
     }
 
     /// Wait for the in-flight folder scan to finish, so callers that need to
@@ -119,7 +128,10 @@ final class ImageCollection {
     /// The enumeration runs off the main actor — a deep folder on a slow or
     /// network volume would otherwise stall the window, and this runs during
     /// app launch when a source folder is restored.
-    func loadFromFolder(_ url: URL) {
+    ///
+    /// `keeping` is a file to leave selected once the scan lands — the image on screen, for a
+    /// rescan. Without it, or if the scan no longer finds it, the first item is selected.
+    func loadFromFolder(_ url: URL, keeping: URL? = nil) {
         thumbnailTask?.cancel()
         scanTask?.cancel()
         items = []
@@ -130,6 +142,7 @@ final class ImageCollection {
             let scanned = await Task.detached { Self.scanFolder(url) }.value
             guard !Task.isCancelled else { return false }
             self.items = scanned
+            self.selectedIndex = scanned.firstIndex { Self.isSameFile($0.url, keeping) } ?? 0
             self.isActive = !scanned.isEmpty
             self.generateThumbnails()
             return true
