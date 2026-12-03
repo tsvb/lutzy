@@ -157,7 +157,7 @@ actor RenderEngine: RenderEngining {
         space: WorkingSpace = .current
     ) -> sending CGImage? {
         // A superseded request skips the GPU entirely. An actor hop is not a cancellation point, so
-        // a caller cancelled while queued behind another render still arrives here; without this
+        // a caller canceled while queued behind another render still arrives here; without this
         // check every LUT on a held ↓ — and every image on a held → — would be rasterized and
         // thrown away, and the backlog grows faster than the actor drains it. Checked once, on
         // entry: `createCGImage` itself cannot be interrupted, so there is no later point to poll.
@@ -169,7 +169,7 @@ actor RenderEngine: RenderEngining {
         let rect = Self.rasterRect(of: image.extent, crop: scale.cropRect)
         guard rect.isRasterizable else { return nil }
 
-        // The colour space is passed explicitly — this is the output-encoding half of the seam, and
+        // The color space is passed explicitly — this is the output-encoding half of the seam, and
         // omitting it is exactly the latent preview/export mismatch Step 1 closed.
         return context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: space.cgColorSpace)
     }
@@ -259,7 +259,7 @@ actor RenderEngine: RenderEngining {
         maxDimension: Int = 512
     ) -> HistogramData? {
         // Same reason as `makeCGImage`: a tally for a frame that has already been replaced is
-        // superseded work, and `histogramTask` is cancelled on every new request.
+        // superseded work, and `histogramTask` is canceled on every new request.
         guard !Task.isCancelled else { return nil }
         guard maxDimension > 0, let image = buildImage(source, document, lut, scale, space) else {
             return nil

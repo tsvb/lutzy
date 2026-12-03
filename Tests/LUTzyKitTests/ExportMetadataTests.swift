@@ -163,7 +163,7 @@ final class ExportMetadataTests: TempDirectoryTestCase {
     // MARK: - What is not changed
 
     /// Metadata is not pixels: the same render with and without it decodes identically, and the
-    /// working space's colour profile is embedded either way.
+    /// working space's color profile is embedded either way.
     func testMetadataChangesNeitherThePixelsNorTheColorProfile() async throws {
         let source = try makeTaggedSource()
         for format in [ExportFormat.png, .tiff] {

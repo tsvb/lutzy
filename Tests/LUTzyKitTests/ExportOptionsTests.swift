@@ -45,7 +45,7 @@ final class ExportOptionsTests: TempDirectoryTestCase {
     // MARK: - The options themselves
 
     /// Untouched preferences export exactly as before: 0.95 and full resolution.
-    func testTheDefaultsAreTheOldFixedBehaviour() {
+    func testTheDefaultsAreTheOldFixedBehavior() {
         let options = ExportOptions(defaults: defaults)
         XCTAssertEqual(options.jpegQuality, 0.95)
         XCTAssertNil(options.maxLongEdge)
@@ -138,11 +138,11 @@ final class ExportOptionsTests: TempDirectoryTestCase {
         XCTAssertEqual(image.height, 32)
     }
 
-    // MARK: - Cancelling Export All
+    // MARK: - Canceling Export All
 
     /// Cancel stops before the next image; the one in flight finishes and is kept, and the summary
     /// says how far it got.
-    func testCancellingStopsBeforeTheNextImage() async throws {
+    func testCancelingStopsBeforeTheNextImage() async throws {
         let coordinator = ExportCoordinator(engine: FakeRenderEngine(), defaults: defaults)
         let folder = try outputFolder()
         var messages: [String] = []
@@ -155,12 +155,12 @@ final class ExportOptionsTests: TempDirectoryTestCase {
         let outcome = await coordinator.performBatchExport(try makeBatch(5), document: EditDocument(),
                                                            lut: nil, to: folder)
 
-        XCTAssertTrue(outcome.cancelled)
+        XCTAssertTrue(outcome.canceled)
         XCTAssertEqual(outcome.exported, 1)
         XCTAssertEqual(outcome.total, 5)
         let written = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         XCTAssertEqual(written.count, 1, "nothing after the cancel was written")
-        XCTAssertEqual(messages.last, "Cancelled — exported 1 of 5 to out")
+        XCTAssertEqual(messages.last, "Canceled — exported 1 of 5 to out")
         XCTAssertFalse(coordinator.isBatchExporting)
         XCTAssertFalse(coordinator.isExporting)
     }
@@ -179,7 +179,7 @@ final class ExportOptionsTests: TempDirectoryTestCase {
         try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
         let outcome = await coordinator.performBatchExport(try makeBatch(3), document: EditDocument(),
                                                            lut: nil, to: second)
-        XCTAssertFalse(outcome.cancelled)
+        XCTAssertFalse(outcome.canceled)
         XCTAssertEqual(outcome.exported, 3)
     }
 
@@ -189,7 +189,7 @@ final class ExportOptionsTests: TempDirectoryTestCase {
         coordinator.cancelBatchExport()
         let outcome = await coordinator.performBatchExport(try makeBatch(2), document: EditDocument(),
                                                            lut: nil, to: try outputFolder())
-        XCTAssertFalse(outcome.cancelled)
+        XCTAssertFalse(outcome.canceled)
         XCTAssertEqual(outcome.exported, 2)
     }
 

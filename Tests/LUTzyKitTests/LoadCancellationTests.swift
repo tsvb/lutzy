@@ -4,7 +4,7 @@ import CoreImage
 
 /// **B15** (`docs/CODE_REVIEW.md`): work started for the image on screen must survive a *failed* open.
 ///
-/// `load()` cancelled six tasks up front, before it knew whether the new file would even decode. For
+/// `load()` canceled six tasks up front, before it knew whether the new file would even decode. For
 /// the four that render the incoming image that is right — they are about to be superseded. For the
 /// two that describe the image *already displayed* it was wrong, because a load that fails never
 /// publishes a new source and never restarts them: only the `.success` branch calls
@@ -45,7 +45,7 @@ final class LoadCancellationTests: TempDirectoryTestCase {
     /// `developPanelState` reaching `.probing` — which the DNG-gated test below covers.
     ///
     /// Reading it: the probe is parked with the first image open, then a second open fails on top of
-    /// it. Before the fix, `load()` cancelled the parked probe, `releaseProbe()` resumed a task whose
+    /// it. Before the fix, `load()` canceled the parked probe, `releaseProbe()` resumed a task whose
     /// `Task.isCancelled` guard then discarded the answer, and `rawCapabilities` stayed `nil` forever
     /// with nothing left to set it.
     func testAFailedOpenDoesNotCancelTheInFlightCapabilityProbe() async throws {
@@ -72,7 +72,7 @@ final class LoadCancellationTests: TempDirectoryTestCase {
         XCTAssertEqual(
             viewModel.rawCapabilities, caps,
             """
-            The probe for the image still on screen was cancelled by an unrelated failed open and \
+            The probe for the image still on screen was canceled by an unrelated failed open and \
             never restarted — only the .success branch calls refreshCapabilities(). On a RAW this \
             strands developPanelState on .probing indefinitely (B15).
             """
@@ -80,7 +80,7 @@ final class LoadCancellationTests: TempDirectoryTestCase {
     }
 
     /// A *successful* open must still supersede the previous probe — the fix must not turn a stale
-    /// answer loose. Without this, "stop cancelling the probe" is satisfiable by never cancelling it,
+    /// answer loose. Without this, "stop canceling the probe" is satisfiable by never canceling it,
     /// which would let the previous image's capabilities land on the new one.
     func testASuccessfulOpenStillReplacesThePreviousProbesAnswer() async throws {
         let stale = RAWCapabilities.distinctivelySeeded
@@ -175,7 +175,7 @@ final class LoadCancellationTests: TempDirectoryTestCase {
     /// happens to lines like these, and it is the same reasoning and the same idiom as
     /// `RenderStackTests`. It does not prove the ordering; nothing here does, and `CODE_REVIEW.md`
     /// says so rather than implying coverage this does not have.
-    func testTheMetadataReadIsCancellableAndChecksBeforePublishing() throws {
+    func testTheMetadataReadIsCancelableAndChecksBeforePublishing() throws {
         let source = try String(
             contentsOf: URL(fileURLWithPath: #filePath)
                 .deletingLastPathComponent()
@@ -204,7 +204,7 @@ final class LoadCancellationTests: TempDirectoryTestCase {
         )
         XCTAssertTrue(
             body.contains("Task.isCancelled"),
-            "cancellation must be checked before publishing — cancelling a detached task that never "
+            "cancellation must be checked before publishing — canceling a detached task that never "
                 + "looks at isCancelled does not stop it writing self.metadata"
         )
     }

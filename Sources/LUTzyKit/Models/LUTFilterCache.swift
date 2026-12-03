@@ -1,14 +1,14 @@
 import Foundation
 import CoreImage
 
-/// Reusable `CIColorCubeWithColorSpace` filters, keyed by LUT **and** colour space.
+/// Reusable `CIColorCubeWithColorSpace` filters, keyed by LUT **and** color space.
 ///
 /// Building one of these is not free: `CubeLUT.makeFilter` hands Core Image the whole flattened cube,
 /// which for a 65³ LUT is 65³ × 4 floats ≈ **4.4 MB**. Rebuilding it per render — and a slider drag is
 /// many renders — is the kind of cost that does not show up in a screenshot but does show up in a
 /// scrub.
 ///
-/// **The key includes the colour space**, because the cube is interpolated in it: the same LUT in sRGB
+/// **The key includes the color space**, because the cube is interpolated in it: the same LUT in sRGB
 /// and in Display P3 are two different filters, and returning one for the other would silently break
 /// the lockstep the `WorkingSpace` seam exists to guarantee.
 ///

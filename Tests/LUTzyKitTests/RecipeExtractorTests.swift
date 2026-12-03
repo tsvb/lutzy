@@ -11,7 +11,7 @@ final class RecipeExtractorTests: XCTestCase {
     // MARK: - buildCube
 
     /// A cell that received samples must come out as their mean, untouched by
-    /// the neighbour smoothing.
+    /// the neighbor smoothing.
     func testFilledCellsAveraging() {
         let size = 3
         let count = size * size * size
@@ -55,9 +55,9 @@ final class RecipeExtractorTests: XCTestCase {
         }
     }
 
-    /// One filled cell should bleed into its 26 immediate neighbours in a single
+    /// One filled cell should bleed into its 26 immediate neighbors in a single
     /// smoothing pass — and no further.
-    func testSmoothingPullsFromNeighboursOnePassAtATime() {
+    func testSmoothingPullsFromNeighborsOnePassAtATime() {
         let size = 5
         let count = size * size * size
         var sums = [SIMD3<Float>](repeating: .zero, count: count)
@@ -69,10 +69,10 @@ final class RecipeExtractorTests: XCTestCase {
 
         let onePass = RecipeExtractor.buildCube(sums: sums, counts: counts, size: size, iterations: 1)
 
-        // A face neighbour of the center is inside the Moore neighbourhood.
+        // A face neighbor of the center is inside the Moore neighborhood.
         let adjacent = 3 + 2 * size + 2 * size * size
         XCTAssertEqual(onePass[adjacent].x, 1, accuracy: 0.0001,
-                       "a direct neighbour should take the filled cell's value")
+                       "a direct neighbor should take the filled cell's value")
 
         // Two cells away is not, so after one pass it should still be identity.
         let distant = 4 + 2 * size + 2 * size * size

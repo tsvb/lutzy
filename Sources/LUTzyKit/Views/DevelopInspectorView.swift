@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// The control list is not written out here — it comes from `RAWCapabilities.availableControls`, so
 /// which knobs appear is a value the tests can assert rather than a shape buried in a `ViewBuilder`.
-/// An unsupported adjustment is **absent**, not greyed out: absence reads as "this camera's decoder
+/// An unsupported adjustment is **absent**, not grayed out: absence reads as "this camera's decoder
 /// does not do that", where a disabled slider reads as "you did something wrong".
 ///
 /// **Three states, and the middle one is why this switches on `developPanelState`.** This used to be

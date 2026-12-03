@@ -90,7 +90,7 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         XCTAssertNotNil(coordinator.derivedLUT, "closing the sheet must not discard a finished derive")
     }
 
-    func testDismissWithoutAnActiveDeriveDoesNotEmitCancelledStatus() {
+    func testDismissWithoutAnActiveDeriveDoesNotEmitCanceledStatus() {
         let coordinator = DeriveCoordinator()
         var statuses: [String] = []
         coordinator.onStatus = { statuses.append($0) }
@@ -98,7 +98,7 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         coordinator.present()
         coordinator.dismiss()
 
-        XCTAssertFalse(statuses.contains("Derive cancelled"),
+        XCTAssertFalse(statuses.contains("Derive canceled"),
                        "closing an idle sheet is not a cancellation")
     }
 
@@ -223,13 +223,13 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.path), "the root itself stays")
 
         let foreign = tempDirectory.appendingPathComponent("foreign.cube")
-        let neighbour = tempDirectory.appendingPathComponent("neighbour.txt")
+        let neighbor = tempDirectory.appendingPathComponent("neighbor.txt")
         try Data().write(to: foreign)
-        try Data().write(to: neighbour)
+        try Data().write(to: neighbor)
 
         DeriveCoordinator.removeScratch(at: foreign, root: root)
         XCTAssertFalse(FileManager.default.fileExists(atPath: foreign.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: neighbour.path),
+        XCTAssertTrue(FileManager.default.fileExists(atPath: neighbor.path),
                       "a scratch URL outside the root must never take its parent directory with it")
     }
 

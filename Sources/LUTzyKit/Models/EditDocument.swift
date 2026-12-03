@@ -10,7 +10,7 @@ import Foundation
 ///
 /// **An empty document is the identity transform.** `EditDocument()` must render the source
 /// unchanged; that invariant is what lets the migration introduce the new spine under the old
-/// behaviour without moving a pixel.
+/// behavior without moving a pixel.
 struct EditDocument: Codable, Sendable, Equatable {
 
     /// Schema version, present from the very first release.
@@ -23,7 +23,7 @@ struct EditDocument: Codable, Sendable, Equatable {
     /// Only meaningful for a RAW source; ignored for standard images, which have no develop stage.
     var rawDevelop: RAWDevelopSettings = .neutral
 
-    /// Ordered tone/colour stages. Order matters and duplicates are allowed — see `AdjustmentNode`.
+    /// Ordered tone/color stages. Order matters and duplicates are allowed — see `AdjustmentNode`.
     var adjustments: [AdjustmentNode] = []
 
     /// Which LUT, at what strength.

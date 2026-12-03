@@ -17,7 +17,7 @@ import Observation
 ///
 /// **Step 6 cut both paths over to `RenderEngine`.** Neither one takes a `CIImage` any more: they
 /// take the `ImageSource` and the `EditDocument` and ask the engine to encode at `.full`. That is
-/// what makes an export honour develop and adjustments — before, the single path graded a
+/// what makes an export honor develop and adjustments — before, the single path graded a
 /// full-resolution neutral decode with only the LUT, and the batch path independently reproduced the
 /// same omission with its own `loadImage` + `apply`. Two places to forget the same thing is exactly
 /// why the fix is "hand the document to the one funnel" rather than "remember to grade twice".
@@ -53,7 +53,7 @@ final class ExportCoordinator {
     private(set) var isBatchExporting = false
 
     /// Set by `cancelBatchExport()`; the batch loop stops before its next image.
-    private var isCancellingBatch = false
+    private var isCancelingBatch = false
 
     /// The most recent finished export: what the status bar said about it, and what to reveal.
     ///
@@ -100,7 +100,7 @@ final class ExportCoordinator {
         let failed: Int
         let total: Int
         /// Stopped by `cancelBatchExport()` before reaching the end.
-        var cancelled = false
+        var canceled = false
         /// Never started: another export was already running. See `refuseIfBusy()`.
         var refused = false
     }
@@ -111,7 +111,7 @@ final class ExportCoordinator {
     /// Refuse a second export while one is running, and say so.
     ///
     /// Only the toolbar's Export All button was disabled during an export; ⌘S and ⌘⇧E were not.
-    /// Two overlapping runs shared `isCancellingBatch`, cleared each other's `isExporting` (hiding a
+    /// Two overlapping runs shared `isCancelingBatch`, cleared each other's `isExporting` (hiding a
     /// running batch's Cancel button), and could both pick the same `uniqueExportURL`, which is
     /// checked before the encode's `await` and written after it. One export at a time closes all
     /// three. The menu items are disabled during an export too (`ExportMenuItems`), but this guard
@@ -240,7 +240,7 @@ final class ExportCoordinator {
         }
         isExporting = true
         isBatchExporting = true
-        isCancellingBatch = false
+        isCancelingBatch = false
         batchProgress = 0
         let total = items.count
         onStatus?("Exporting 0 of \(total)…")
@@ -249,13 +249,13 @@ final class ExportCoordinator {
         let options = self.options
         var exported = 0
         var failed = 0
-        var cancelled = false
+        var canceled = false
 
         for (index, item) in items.enumerated() {
             // Checked between images, never during one: an encode cannot be interrupted, and a
             // file half-written to disk is worse than one more finished export.
-            if isCancellingBatch {
-                cancelled = true
+            if isCancelingBatch {
+                canceled = true
                 break
             }
             if let source = Self.source(for: item) {
@@ -283,10 +283,10 @@ final class ExportCoordinator {
             onStatus?("Exporting \(done) of \(total)…")
         }
 
-        let outcome = BatchOutcome(exported: exported, failed: failed, total: total, cancelled: cancelled)
+        let outcome = BatchOutcome(exported: exported, failed: failed, total: total, canceled: canceled)
         isExporting = false
         isBatchExporting = false
-        isCancellingBatch = false
+        isCancelingBatch = false
         batchProgress = 0
         finish(Self.summary(for: outcome, folder: folder), revealing: folder)
         return outcome
@@ -296,8 +296,8 @@ final class ExportCoordinator {
     /// summary says how far it got. A no-op when no batch is running.
     func cancelBatchExport() {
         guard isBatchExporting else { return }
-        isCancellingBatch = true
-        onStatus?("Cancelling after this image…")
+        isCancelingBatch = true
+        onStatus?("Canceling after this image…")
     }
 
     /// Report a finished export and remember what to reveal for it.
@@ -334,9 +334,9 @@ final class ExportCoordinator {
     /// The line shown when a batch finishes.
     nonisolated static func summary(for outcome: BatchOutcome, folder: URL) -> String {
         let destination = folder.lastPathComponent
-        if outcome.cancelled {
+        if outcome.canceled {
             let failures = outcome.failed == 0 ? "" : " (\(outcome.failed) failed)"
-            return "Cancelled — exported \(outcome.exported) of \(outcome.total)\(failures) to \(destination)"
+            return "Canceled — exported \(outcome.exported) of \(outcome.total)\(failures) to \(destination)"
         }
         if outcome.failed == 0 {
             let plural = outcome.exported == 1 ? "" : "s"

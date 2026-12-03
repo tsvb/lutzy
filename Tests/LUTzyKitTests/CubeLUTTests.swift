@@ -278,7 +278,7 @@ final class CubeLUTTests: TempDirectoryTestCase {
     /// Step 3 split the intensity blend into a shared body that takes a cube filter, so
     /// `RenderPipeline` could pass a cached one instead of a second copy of the dissolve existing.
     /// That refactor must not have moved a pixel: §8.1 is explicit that this blend is *shipping*
-    /// behaviour, and a change here is a visible look change on every sub-100% render.
+    /// behavior, and a change here is a visible look change on every sub-100% render.
     ///
     /// Both formulations are rendered back-to-back in one process on purpose — Core Image is not
     /// bit-reproducible across time-separated runs, so a before/after comparison spanning a code
@@ -396,7 +396,7 @@ extension CubeLUTTests {
                        "swatches are the reference patches through the cube")
     }
 
-    func testSamplingHonoursRedFastestOrdering() {
+    func testSamplingHonorsRedFastestOrdering() {
         // A 2³ cube that swaps red and blue: entry (r,g,b) holds (b,g,r).
         var cube: [SIMD3<Float>] = []
         for b in 0..<2 { for g in 0..<2 { for r in 0..<2 {

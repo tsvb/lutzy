@@ -147,7 +147,7 @@ final class LUTIDTests: TempDirectoryTestCase {
         }
     }
 
-    /// Resolution has to be exact: a stale ID must miss rather than match a neighbour, or a rescan
+    /// Resolution has to be exact: a stale ID must miss rather than match a neighbor, or a rescan
     /// would quietly swap one look for another.
     func testResolutionMissesForALUTThatIsGone() async throws {
         let library = LUTLibrary()

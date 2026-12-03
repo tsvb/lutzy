@@ -28,7 +28,7 @@ enum KeyAction: Equatable, Sendable {
     case previousImage
     case nextImage
     case toggleSideBySide
-    /// Z: fit ↔ 100%, centred. A double-click does the same on the spot clicked.
+    /// Z: fit ↔ 100%, centered. A double-click does the same on the spot clicked.
     case toggleZoom
 }
 

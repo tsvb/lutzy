@@ -125,7 +125,7 @@ struct RecipeExtractor {
         // See WorkingSpace and docs/PHASE2_SPEC.md §4.4.
         let sRGB = WorkingSpace.sRGB.cgColorSpace
 
-        func checkCancelled() throws {
+        func checkCanceled() throws {
             if isCancelled?() == true { throw CancellationError() }
         }
 
@@ -145,7 +145,7 @@ struct RecipeExtractor {
         }
 
         progress?(0.15, "Loading JPG…")
-        try checkCancelled()
+        try checkCanceled()
 
         // 2. JPG → CIImage. CIImage interprets the embedded color space, and
         //    `orientedLoadOptions` bakes in the EXIF orientation so a portrait
@@ -182,7 +182,7 @@ struct RecipeExtractor {
         // the common case. The header comment and README were corrected earlier; this string is the
         // copy that actually reaches the user, through DeriveCoordinator into the sheet.
         progress?(0.25, "Scaling to working resolution…")
-        try checkCancelled()
+        try checkCanceled()
 
         // 3. Lanczos-scale both renders onto the common working extent, each
         //    normalized to a (0,0) origin.
@@ -190,7 +190,7 @@ struct RecipeExtractor {
         let jpgTranslated = originNormalized(lanczosScale(jpgImage, to: outputSize))
 
         progress?(0.35, "Computing edge mask…")
-        try checkCancelled()
+        try checkCanceled()
 
         // 4. Box-blur the JPG; |jpg − blurred| becomes the edge proxy
         let jpgBlurred = boxBlur(jpgTranslated, radius: options.blurRadius)
@@ -208,7 +208,7 @@ struct RecipeExtractor {
         }
 
         progress?(0.50, "Aligning…")
-        try checkCancelled()
+        try checkCanceled()
 
         // 6. Integer-pixel alignment via brute-force cross-correlation
         let alignment = computeAlignment(
@@ -218,7 +218,7 @@ struct RecipeExtractor {
         )
 
         progress?(0.60, "Sampling…")
-        try checkCancelled()
+        try checkCanceled()
 
         // 7. Random-sample then keep smooth regions.
         // The actual loop lives in `runSampleLoop` so the type-checker doesn't
@@ -232,7 +232,7 @@ struct RecipeExtractor {
             isCancelled: isCancelled
         )
 
-        try checkCancelled()
+        try checkCanceled()
 
         guard stats.sampleCount > 0 else {
             throw ExtractorError.zeroSamples

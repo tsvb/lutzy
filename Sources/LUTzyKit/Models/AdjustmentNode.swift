@@ -1,6 +1,6 @@
 import Foundation
 
-/// One ordered tone/colour stage in an `EditDocument`.
+/// One ordered tone/color stage in an `EditDocument`.
 ///
 /// **A closed enum, not `[any AdjustmentNode]`.** Protocol existentials cannot synthesize
 /// `Equatable`/`Codable` and would need a hand-written type-tag coder — which would undermine the

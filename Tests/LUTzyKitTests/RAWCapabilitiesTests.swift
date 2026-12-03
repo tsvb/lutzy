@@ -76,7 +76,7 @@ final class RAWCapabilitiesTests: XCTestCase {
     // fail without someone typing `return ""` on purpose.
 
     /// `supports(_:)` is nine near-identical `case .x: return isXSupported` arms, and the tests
-    /// above cannot tell one arm from its neighbour: they either flip every gated flag together
+    /// above cannot tell one arm from its neighbor: they either flip every gated flag together
     /// (`RAWCapabilities()`, `.everyGateOpen`) or isolate only `.localToneMap`. A copy-paste
     /// slip that swaps, say, the `.contrast` and `.detail` arms passes every one of them.
     ///
@@ -376,7 +376,7 @@ final class RAWCapabilitiesTests: XCTestCase {
     /// `DevelopControl.range`'s doc comment) — a seed pinned at either edge is exactly the defect this
     /// commit fixes, and the fix is to widen the range. `asShotTemperature` / `asShotTint` (the
     /// `whiteBalance` control and the separate `tintRange`) are per-image seeds too, and unlike an
-    /// "amount" dial neither has a meaningful "off" value at either end — a colour temperature or tint
+    /// "amount" dial neither has a meaningful "off" value at either end — a color temperature or tint
     /// pinned at its documented bound is a real problem, not a rest state.
     ///
     /// **Exempted from the *lower*-bound check only: the seven gated 0…N "amount" controls**
@@ -535,7 +535,7 @@ final class RAWCapabilitiesTests: XCTestCase {
         /// is genuinely the last label in `labels`, so for it alone there is no "next" label to find —
         /// `nextIndex` lands out of bounds, and the rest of `body` legitimately *is* its value, since
         /// nothing else follows it in the source. That case returns `String(after)` and must not fail.
-        /// But when `label` has a real next neighbour in `labels` and that neighbour's text cannot be
+        /// But when `label` has a real next neighbor in `labels` and that neighbor's text cannot be
         /// found *after* `label` in `body`, the only way that happens is the arguments no longer appear
         /// in the expected order — and the old code silently returned `String(after)` there too: the
         /// entire rest of the method body, containing every other flag's text. `passed.contains(flag)`

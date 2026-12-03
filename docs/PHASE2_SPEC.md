@@ -39,7 +39,7 @@ a baked image, which buys four things at once:
 | ✅ EXIF orientation baked at load for every non-RAW decode | the original's "standard images have NO orientation baking" is stale |
 | ✅ `AppViewModel` split into `ExportCoordinator` + `DeriveCoordinator` | the `[processor]`-capture hazard it inherited is gone as of Step 7 |
 | ✅ `ImageDecoder.rawExtensions` internal; `developRAWNeutral` defines the neutral RAW baseline for the eager decode and for derive | the render stack builds its own `CIRAWFilter` in `RenderPipeline.rawFilter(for:)` — the only site that handles a `.data` backing — and matches the baseline only because `RAWDevelopSettings.neutral` sets nothing. Pinned by one URL-only test that skips without a local RAW. Was `ImageProcessor` until Step 7 |
-| ✅ Derive: cancellable, geometry-validated, capped at a 3000 px working resolution | |
+| ✅ Derive: cancelable, geometry-validated, capped at a 3000 px working resolution | |
 | ✅ The value-state types exist (`EditDocument` and friends) — but nothing uses them yet | Step 2 is **done** |
 | ✅ `RenderPipeline.buildImage` and `LUTFilterCache` exist — also unused | Step 3 is **done** |
 | ✅ `actor RenderEngine` + `RenderEngining` exist, with a fake for tests | Step 4 is **done** |
@@ -168,7 +168,7 @@ the conformances free. For a small, known set of `CIFilter` wrappers this is str
 `CIRAWFilter` must be rebuilt from the source and configured **before** `outputImage`; you cannot chain
 develop onto an already-developed `CIImage`. So `rawDevelop` is a separate field consumed at the source
 stage, and `ImageSource` carries a URL/Data rather than an image. This asymmetry is forced by the
-framework, not a modelling preference.
+framework, not a modeling preference.
 
 ### 4.3 The LUT is referenced by ID, and the ID is a `String`
 
@@ -189,7 +189,7 @@ There are **four** explicit `CGColorSpace.sRGB` literals today and **two implici
 | Export encoding | `ImageProcessor.swift:259` | output encoding — now `RenderEngine.encode` |
 | Histogram render | `ImageProcessor.swift:188` | analysis only — now `RenderEngine.histogram` (Step 6) |
 | Derive sampling | `RecipeExtractor.swift:101` | **stays pinned to sRGB, not `.current`** |
-| *(was implicit)* | `ImageProcessor.renderPreview` `createCGImage` | **passed no colour space** — preview used the CIContext default while export forced sRGB |
+| *(was implicit)* | `ImageProcessor.renderPreview` `createCGImage` | **passed no color space** — preview used the CIContext default while export forced sRGB |
 | *(was implicit)* | `ImageProcessor.renderToNSImage` `createCGImage` | same |
 
 ✅ **Step 1 closed all six.** Every `CGColorSpace(name:)` literal in the module now lives in
@@ -206,7 +206,7 @@ are the pre-fix ones. Read it as history; do not refresh the line numbers piecem
 The two implicit sites were a **latent preview/export mismatch** — byte-identical at sRGB, divergent
 otherwise. Measured: reintroducing the bare `createCGImage` call moves the preview by up to **38/255**
 against the export in Display P3, and by **0** in sRGB. That is exactly why a test asserting only
-today's sRGB behaviour would not have caught it, and why the lockstep tests drive a non-default space
+today's sRGB behavior would not have caught it, and why the lockstep tests drive a non-default space
 through both halves of the seam.
 
 **Critical invariant:** LUT-interpolation space and output-encoding space must move in lockstep. They
@@ -214,7 +214,7 @@ are independent literals today that merely both happen to be sRGB. Threading one
 through `buildImage` makes desync structurally impossible.
 
 **Honest scope:** the seam governs LUT interpolation and output encoding, *not* source decode. A P3
-JPEG is still funnelled to sRGB for interpolation, same as today. Don't oversell it.
+JPEG is still funneled to sRGB for interpolation, same as today. Don't oversell it.
 
 **Derive is deliberately excluded.** A derived `.cube` is *fit* in the baseline-render space and later
 *applied* in `WorkingSpace.current`; for it to be self-consistent, fit-space must equal apply-space.
@@ -288,7 +288,7 @@ leaf by leaf, delete the old path last.
 | Step | Work | Ship gate |
 |---|---|---|
 | ~~0~~ | ~~`LUTzyKit` split + test harness~~ | ✅ **done** — 95 tests, CI green |
-| ~~1~~ | ~~`WorkingSpace`; route all six colour sites through it~~ | ✅ **done** — export, preview pixels and histogram byte-identical at sRGB; parity + lockstep tests added |
+| ~~1~~ | ~~`WorkingSpace`; route all six color sites through it~~ | ✅ **done** — export, preview pixels and histogram byte-identical at sRGB; parity + lockstep tests added |
 | ~~2~~ | ~~`EditDocument`, `RAWDevelopSettings`, `AdjustmentNode`, `LUTSettings`, `LUTID`, `ImageSource` — **defined but unused**~~ | ✅ **done** — plus `RenderScale`; 132 tests, nothing in the app references them, app launches unchanged |
 | ~~3~~ | ~~`RenderPipeline.buildImage` + the actor-side LUT filter cache — **defined but unused**~~ | ✅ **done** — 162 tests; identity is pixel-exact, intensity endpoints exact, 21 mutations caught |
 | ~~4~~ | ~~`actor RenderEngine` alongside the old path; a `RenderEngining` protocol so tests inject a fake~~ | ✅ **done** — 175 tests; preview/export parity asserted in both spaces; 12 mutations caught |
@@ -298,7 +298,7 @@ leaf by leaf, delete the old path last.
 | ~~8~~ | ~~Flip strict concurrency on~~ | ✅ **done** — full **Swift 6 language mode** (errors, not warnings) on all three targets; 214 tests; 9 mutations caught, 1 untestable and named |
 | ~~9~~ | ~~Wire derive into the new state: register the derived LUT by ID, keep the scratch-file bookkeeping~~ | ✅ **done** — 230 tests; 19 mutations caught, 1 shown equivalent by inspection; fixed a **shipped** bug where a derived LUT never resolved (see below). ✅ **Tally re-measured under the corrected classifier and it stands exactly**: 19 caught, 1 control survived as designed, **0 skipped, 0 no-build, 0 no-tests** — a fully conclusive run, with the DNG present. The classifier that produced the original number was broken (it tested for "skipped" before "failed", so in a suite mixing RAW-gated with ordinary tests it could score a run by the wrong branch, and `SKIPPED` was excluded from the exit gate); the number it produced happened to be right, which is luck rather than evidence, and is why it was re-run rather than trusted |
 | ~~10a~~ | ~~RAW develop inspector + the per-image capability probe~~ | ✅ **done** — `RAWCapabilities` crosses the actor boundary carrying nine gates and twelve per-image seeds; the probe measures **~25 ms warm** against **~183 ms** for a full develop, so it runs once per open and never per render. 33 mutations, 32 caught on the first run and the one survivor closed with the test it exposed. **The RAW-gated tests `XCTSkip` on CI**, which has no DNG — a green tick there says nothing about them |
-| ~~10b~~ | ~~Adjustments inspector — fixed slots, one node of each, canonical pipeline order~~ | ✅ **done** — 322 tests (up from 272; 308 at 10b, plus 14 added by the opposition pass and the review-alignment work that followed it). **22 skip without a DNG, 3 with one present** — measured both ways, by hiding `realworldtest/` and re-running. The 3 that always skip are `PreviewCostBenchmark`'s, gated on `LUTZY_BENCH` rather than on a RAW; the other 19 are the RAW-gated ones. (Said 17 until the second opposition pass: 3 + 17 = 20 was right when the total was 20, and the total was updated to 22 without its sibling — inside the very sentence correcting an earlier miscount.) This entry previously said "3 skipped without a DNG", which was wrong under either reading. Nine per-parameter rows over the five `AdjustmentNode` cases, driving `EditDocument.adjustments` live. `AdjustmentNode`, `RenderPipeline`, `RenderEngine` and `EditDocument` carry no logic, signature or behaviour change — purely additive, aside from **three** stale §8.7 doc comments; only the two in `Sources/` were corrected at the time, and the third, on `RenderPipelineTests.testRaisingKelvinCoolsTheImage`, survived until the opposition pass. The commit that fixed them said "the two doc comments", having grepped `Sources/` alone. No mutation run was performed here; `AdjustmentControl`'s sparse-array contract and the slider map are covered instead by pure-value tests needing no GPU, image or RAW, so — unlike 10a's RAW-gated tests — they run on CI. Closed §8.5's, §8.6's and §8.7's remaining open halves, see below |
+| ~~10b~~ | ~~Adjustments inspector — fixed slots, one node of each, canonical pipeline order~~ | ✅ **done** — 322 tests (up from 272; 308 at 10b, plus 14 added by the opposition pass and the review-alignment work that followed it). **22 skip without a DNG, 3 with one present** — measured both ways, by hiding `realworldtest/` and re-running. The 3 that always skip are `PreviewCostBenchmark`'s, gated on `LUTZY_BENCH` rather than on a RAW; the other 19 are the RAW-gated ones. (Said 17 until the second opposition pass: 3 + 17 = 20 was right when the total was 20, and the total was updated to 22 without its sibling — inside the very sentence correcting an earlier miscount.) This entry previously said "3 skipped without a DNG", which was wrong under either reading. Nine per-parameter rows over the five `AdjustmentNode` cases, driving `EditDocument.adjustments` live. `AdjustmentNode`, `RenderPipeline`, `RenderEngine` and `EditDocument` carry no logic, signature or behavior change — purely additive, aside from **three** stale §8.7 doc comments; only the two in `Sources/` were corrected at the time, and the third, on `RenderPipelineTests.testRaisingKelvinCoolsTheImage`, survived until the opposition pass. The commit that fixed them said "the two doc comments", having grepped `Sources/` alone. No mutation run was performed here; `AdjustmentControl`'s sparse-array contract and the slider map are covered instead by pure-value tests needing no GPU, image or RAW, so — unlike 10a's RAW-gated tests — they run on CI. Closed §8.5's, §8.6's and §8.7's remaining open halves, see below |
 | ~~11~~ | ~~Per-image undo keyed by `Item.id`, plus an `EditDocumentStore`~~ | ✅ **done (12/2026)** — ⌘Z per image. Three decisions, made with the owner: **the look is shared, develop is per image** (§8.4); **undo is per image**; **session only** (§8.8). Keyed by `ImageKey`, **not `Item.id`**: that is a `UUID` minted per scan, so ⌘R would have orphaned every image's history, and a one-off open has no item. Files key by resolved path, Photos imports by item id. The key is committed when an open *succeeds* (B24's reason). Because the look is shared but history is not, an undo moves back only what its own step changed — per adjustment control, LUT and intensity separately (`EditChange.reverting`) — so undoing on A cannot take back what was since changed on B. A slider drag is one step (`Slider`'s `onEditingChanged`). Export All renders each image with its own develop. Needed the menu bar routed per window first (`@FocusedValue`): it used to broadcast to every window. `EditDocumentStoreTests`, `EditHistoryTests`; 7 mutations, all caught |
 | 12 | *(deferred)* export descriptor, metadata/ICC | **Metadata done (11/2026)**, outside the step plan. Neither half was ever missing — Core Image's encoders embed the working space's ICC profile and write whatever metadata is in the image's `properties`. What was missing was control: `encode` now takes an `ExportMetadata.Policy` and sets the properties itself, so stale source-file tags (orientation, pixel size) are gone and GPS can be left out. The export descriptor itself is still unbuilt |
 
@@ -390,7 +390,7 @@ What the step settled:
   the `RenderEngining` protocol now (so the app calling it is assertable) and fires from a
   `LUTLibrary.onScanned` closure, which covers every scan rather than the sites someone remembered.
   Measured: without the flush the replaced-cube render differs from the original by **0/255**.
-- **Scratch-file policy is unchanged.** A cancelled derive still writes nothing, a completed one is
+- **Scratch-file policy is unchanged.** A canceled derive still writes nothing, a completed one is
   still kept for the sheet to reopen, and it is still left to the OS temp sweep. What changed is only
   that the temp path no longer *names* the LUT.
 - `RecipeExtractor` did **not** move onto the engine, so `RenderStackTests` is untouched.
@@ -499,7 +499,7 @@ the next frame. `ImageProcessor.histogram` is gone; the tally is now a pure
    Neither filter's wiring changed: `AdjustmentControl.sliderMapped(_:)` reflects the Adjust
    temperature slider about D65 instead, and that slider's range is **2000…11000 K** rather than
    Develop's 2000…50000 because the reflection must be closed — `13000 − K` maps 2000…50000 onto
-   11000…−37000, and negative Kelvin is not a colour.
+   11000…−37000, and negative Kelvin is not a color.
 8. **Edit persistence across launches.** `EditDocument` is `Codable` to enable it; v1 in-memory only. **Confirmed at Step 11: session only for now.** Persisting `EditDocumentStore` later would need §4.3's answer for derived LUT IDs, which dangle across launches.
 9. **RAW fixtures in CI.** Derive-invariance and RAW-parity tests need a license-clean small `.dng`+`.jpg`
    pair, else `XCTSkip`. Everything else in the suite generates its fixtures.
@@ -527,7 +527,7 @@ least one section, which is most of why it was so long.
   imported interface *at all* — an availability check gates a call at runtime and cannot conjure a
   symbol the SDK never declared, so the reference failed to compile there while building clean on a
   current local Xcode. **Resolved by moving CI to `macos-26`** (which GitHub had deprecated `macos-14`
-  in favour of anyway) while keeping the macOS 14 deployment target. That combination is the stricter
+  in favor of anyway) while keeping the macOS 14 deployment target. That combination is the stricter
   one: the compiler now *refuses* newer API unless it is guarded. The cost is that the package
   requires Xcode 26+ to build; see `CLAUDE.md`. Step 10 is all new `CIRAWFilter` surface and depends
   on this arrangement.

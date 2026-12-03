@@ -6,7 +6,7 @@ import CoreGraphics
 /// Phase 2 Step 3. `RenderPipeline.buildImage` is the function preview and export will both call, so
 /// the properties worth pinning are the ones that make that substitution safe:
 ///
-/// - an empty document is the identity (§5), or the migration cannot ship under the old behaviour;
+/// - an empty document is the identity (§5), or the migration cannot ship under the old behavior;
 /// - intensity 0 and 1 are exactly "no LUT" and "full LUT", the two endpoints the slider must hit;
 /// - the graph is ordered, and the order is the document's;
 /// - the scale is applied *early*, which is what makes resolution-independence load-bearing.
@@ -68,7 +68,7 @@ final class RenderPipelineTests: TempDirectoryTestCase {
         XCTAssertEqual(source.kind, .standard, "precondition: this fixture is a PNG")
 
         // Every develop knob the panel can reach, at a value far from its decoder default — if any
-        // of it leaked into the standard path, a 2000 K white balance alone would recolour the frame.
+        // of it leaked into the standard path, a 2000 K white balance alone would recolor the frame.
         var loud = RAWDevelopSettings()
         loud.exposure = 3
         loud.baselineExposure = -2
@@ -285,7 +285,7 @@ final class RenderPipelineTests: TempDirectoryTestCase {
     /// This test records what ships today so that either change is a deliberate act with a failing
     /// test attached, rather than a silent look change.
     ///
-    /// Measured on a mid grey: 3200 K → (158,121,74), 6500 K → (128,128,128), 9000 K → (119,128,144).
+    /// Measured on a mid gray: 3200 K → (158,121,74), 6500 K → (128,128,128), 9000 K → (119,128,144).
     func testRaisingKelvinCoolsTheImage() throws {
         let flat = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
             .cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
@@ -365,7 +365,7 @@ final class RenderPipelineTests: TempDirectoryTestCase {
     /// being cheap — would be gone.
     ///
     /// Observable because a Lanczos-downscaled-then-graded image is not the same as a
-    /// graded-then-downscaled one: the resample mixes neighbouring pixels, and a non-linear tone
+    /// graded-then-downscaled one: the resample mixes neighboring pixels, and a non-linear tone
     /// curve does not commute with that mixing.
     func testTheDownscaleHappensBeforeTheAdjustments() throws {
         let box = CGSize(width: 24, height: 24)
@@ -386,7 +386,7 @@ final class RenderPipelineTests: TempDirectoryTestCase {
                            "scaling after grading would mean the downscale is not early")
     }
 
-    // MARK: - Colour space
+    // MARK: - Color space
 
     /// The interpolation space has to reach the cube. If `buildImage` dropped its `space` argument,
     /// these two would be identical.
@@ -440,7 +440,7 @@ final class RenderPipelineTests: TempDirectoryTestCase {
         let built = try XCTUnwrap(RenderPipeline.buildImage(
             source: tagged, document: EditDocument(), lut: nil, scale: .full
         ))
-        XCTAssertEqual(built.extent.width, 40, "the pipeline must honour the orientation tag")
+        XCTAssertEqual(built.extent.width, 40, "the pipeline must honor the orientation tag")
         XCTAssertEqual(built.extent.height, 80)
 
         // The bytes path has to agree — a Photos import of the same file is the same picture.

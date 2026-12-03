@@ -81,7 +81,7 @@ enum DevelopControl: String, Sendable, CaseIterable {
     /// **These three are observational, not documented — one camera's worth of data.** Probed directly
     /// off a fresh `CIRAWFilter(imageURL:)` for the Leica M11 DNG in `realworldtest/` (no date attached
     /// to the file; the camera is the only fact worth recording): `exposure` reads **0.0**, comfortably
-    /// centred in −4…4 — checked, not assumed, and left unchanged. `baselineExposure` reads **0.4**,
+    /// centered in −4…4 — checked, not assumed, and left unchanged. `baselineExposure` reads **0.4**,
     /// also comfortably inside −4…4 — checked and left unchanged. `shadowBias` reads **5.0**, which the
     /// previous −1…1 range didn't even contain: that slider opened pinned at its maximum on this
     /// camera and could only be dragged down. `shadowBias` is now −10…10 — round, symmetric like the
@@ -90,7 +90,7 @@ enum DevelopControl: String, Sendable, CaseIterable {
     /// three each time a real DNG is available and prints them, and
     /// `testEveryPerImageSeedLandsStrictlyInsideItsSliderRange` asserts every per-image seed sits
     /// strictly inside its control's range — the check that would have caught this. With a sample size
-    /// of one camera, "comfortable" is a judgement call, not a proof; widen further the moment a second
+    /// of one camera, "comfortable" is a judgment call, not a proof; widen further the moment a second
     /// camera disagrees.
     ///
     /// **`boost` and `boostShadow` are not the same range**, despite the plan's draft grouping them:
@@ -124,7 +124,7 @@ enum DevelopControl: String, Sendable, CaseIterable {
 /// What one particular RAW file's decoder can do, and where its own defaults sit.
 ///
 /// **Why this type exists.** `CIRAWFilter` exposes an `is*Supported` flag per adjustment, and writing
-/// to an unsupported one is at best ignored — `RAWDevelopSettings.apply(to:)` already honours that.
+/// to an unsupported one is at best ignored — `RAWDevelopSettings.apply(to:)` already honors that.
 /// But `CIRAWFilter` is not `Sendable` and lives inside `actor RenderEngine` (`PHASE2_SPEC.md` §4.5),
 /// so a `@MainActor` inspector cannot read those flags. This is the value that crosses the boundary.
 ///
@@ -157,7 +157,7 @@ struct RAWCapabilities: Sendable, Equatable {
     var shadowBias: Double = 0
 
     /// The eight below are the *gated* seeds: each is only meaningful when its `is*Supported`
-    /// neighbour is true, and `RenderEngine.rawCapabilities(for:)` reads each one only then. Asking a
+    /// neighbor is true, and `RenderEngine.rawCapabilities(for:)` reads each one only then. Asking a
     /// decoder for a sharpening amount it does not offer answers nothing, so the value stays at the
     /// default below rather than recording whatever the unsupported property happens to return.
     ///
@@ -232,7 +232,7 @@ struct RAWCapabilities: Sendable, Equatable {
 
     /// The controls to draw, in panel order.
     ///
-    /// An unsupported control is **omitted, not disabled**: a greyed-out slider invites the user to
+    /// An unsupported control is **omitted, not disabled**: a grayed-out slider invites the user to
     /// wonder what they did wrong, where absence reads correctly as "this camera's decoder does not
     /// do that".
     var availableControls: [DevelopControl] {

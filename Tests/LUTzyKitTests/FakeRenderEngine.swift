@@ -11,7 +11,7 @@ extension RAWCapabilities {
     /// 0/false, which is exactly what a getter falling back to a hardcoded constant returns, so
     /// "the seed was read" and "a constant was guessed" are literally the same number. Every value
     /// here is distinct from every other, so a getter wired to the *wrong* seed field also fails
-    /// rather than coincidentally matching its neighbour.
+    /// rather than coincidentally matching its neighbor.
     ///
     /// `lensCorrectionEnabled` is deliberately `false` while every other flag is on: the getter it
     /// replaced returned a hardcoded `true`, so `false` is the only value that can catch a
@@ -134,7 +134,7 @@ actor FakeRenderEngine: RenderEngining {
             document: document, lutID: lut?.lutID, scale: scale, space: space, format: nil,
             source: source
         ))
-        // A recognisable tally rather than `nil`: a caller that drops the result would otherwise be
+        // A recognizable tally rather than `nil`: a caller that drops the result would otherwise be
         // indistinguishable from one that publishes it.
         var bins = [Int](repeating: 0, count: 256)
         bins[128] = 1

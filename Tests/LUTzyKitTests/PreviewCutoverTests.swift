@@ -271,7 +271,7 @@ final class PreviewCutoverTests: TempDirectoryTestCase {
     // MARK: - The shims still hold
     //
     // `processedImage` is gone — Step 6 deleted it along with the old export path. The test that
-    // pinned its behaviour lived here and went with it; `ExportCutoverTests` is what replaces it.
+    // pinned its behavior lived here and went with it; `ExportCutoverTests` is what replaces it.
 
 
     /// Views read `selectedLUT` and `lutIntensity`; both are now computed off the document. If they

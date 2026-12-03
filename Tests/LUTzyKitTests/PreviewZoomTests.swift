@@ -64,7 +64,7 @@ final class PreviewZoomTests: TempDirectoryTestCase {
         XCTAssertEqual(zoomed(0.1).effectiveMagnification(image: image, canvas: canvas), 0.25)
     }
 
-    /// The viewport never leaves the image: a centre stored near a corner is clamped on use.
+    /// The viewport never leaves the image: a center stored near a corner is clamped on use.
     func testTheViewportIsClampedInsideTheImage() {
         assertRect(zoomed(1, center: .zero).viewport(image: image, canvas: canvas),
                    CGRect(x: 0, y: 0, width: 0.25, height: 0.25))
@@ -79,7 +79,7 @@ final class PreviewZoomTests: TempDirectoryTestCase {
         let panorama = CGSize(width: 6000, height: 1000)
         let zoom = zoomed(0.5)
         let viewport = zoom.viewport(image: panorama, canvas: canvas)
-        assertRect(viewport, CGRect(x: 0.25, y: -0.5, width: 0.5, height: 2), "centred letterbox")
+        assertRect(viewport, CGRect(x: 0.25, y: -0.5, width: 0.5, height: 2), "centered letterbox")
         assertRect(zoom.region(image: panorama, canvas: canvas)?.rect,
                    CGRect(x: 0.25, y: 0, width: 0.5, height: 1), "the render covers only real pixels")
     }
@@ -87,7 +87,7 @@ final class PreviewZoomTests: TempDirectoryTestCase {
     // MARK: - Placing a frame
 
     /// The view draws every zoomed frame through `placement`. A frame rendered for the current
-    /// viewport fills the panel; one rendered for a neighbouring region sits beside it.
+    /// viewport fills the panel; one rendered for a neighboring region sits beside it.
     func testAFrameIsPlacedWhereItsPixelsBelong() {
         let viewport = CGRect(x: 0.375, y: 0.375, width: 0.25, height: 0.25)
         assertRect(PreviewZoom.placement(of: viewport, in: viewport, size: canvas),
@@ -101,9 +101,9 @@ final class PreviewZoomTests: TempDirectoryTestCase {
     }
 
     func testACanvasPointMapsToTheImagePointUnderIt() {
-        let centre = PreviewZoom.fit.imagePoint(atCanvas: CGPoint(x: 750, y: 500), image: image, canvas: canvas)
-        XCTAssertEqual(centre.x, 0.5, accuracy: 1e-9)
-        XCTAssertEqual(centre.y, 0.5, accuracy: 1e-9)
+        let center = PreviewZoom.fit.imagePoint(atCanvas: CGPoint(x: 750, y: 500), image: image, canvas: canvas)
+        XCTAssertEqual(center.x, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(center.y, 0.5, accuracy: 1e-9)
 
         let corner = zoomed(1).imagePoint(atCanvas: .zero, image: image, canvas: canvas)
         XCTAssertEqual(corner.x, 0.375, accuracy: 1e-9)
@@ -112,7 +112,7 @@ final class PreviewZoomTests: TempDirectoryTestCase {
 
     // MARK: - Changing it
 
-    /// The image follows the pointer, so dragging right moves the centre left — and a drag past the
+    /// The image follows the pointer, so dragging right moves the center left — and a drag past the
     /// edge stops there rather than banking travel a drag back would have to unwind first.
     func testPanningFollowsThePointerAndStopsAtTheEdge() {
         var zoom = zoomed(1)
@@ -158,7 +158,7 @@ final class PreviewZoomTests: TempDirectoryTestCase {
         zoom.toggleActualSize(at: CGPoint(x: 0.1, y: 0.9), image: image, canvas: canvas)
         XCTAssertEqual(zoom.magnification, 1)
         assertRect(zoom.viewport(image: image, canvas: canvas),
-                   CGRect(x: 0, y: 0.75, width: 0.25, height: 0.25), "centred on the spot, clamped")
+                   CGRect(x: 0, y: 0.75, width: 0.25, height: 0.25), "centered on the spot, clamped")
         zoom.toggleActualSize(image: image, canvas: canvas)
         XCTAssertEqual(zoom, .fit)
     }
@@ -176,7 +176,7 @@ final class PreviewZoomTests: TempDirectoryTestCase {
     }
 
     /// **A region render is exactly that region of the full render.** The fixture is a diagonal
-    /// gradient and the crops are off-centre, so a crop flipped on either axis cannot pass.
+    /// gradient and the crops are off-center, so a crop flipped on either axis cannot pass.
     func testARegionRenderIsThatRegionOfTheFullImage() async throws {
         let url = try Fixtures.writeGradientPNG(width: 96, height: 64, named: "zoom.png", in: tempDirectory)
         let source = ImageSource(url: url, nativeExtent: CGSize(width: 96, height: 64))

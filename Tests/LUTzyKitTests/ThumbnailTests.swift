@@ -80,9 +80,9 @@ final class ThumbnailTests: TempDirectoryTestCase {
     ///
     /// A refresh can replace `items` while decodes are in flight, and the fix was to match on the
     /// item's `id` rather than trust the index. Today every site that replaces `items` cancels the
-    /// thumbnail task first, so the id lookup is defence in depth and a mutation to index-matching
-    /// is not observable — which is exactly why the *behaviour* is worth pinning rather than the
-    /// implementation. Distinct solid colours make a mislabelled thumbnail visible.
+    /// thumbnail task first, so the id lookup is defense in depth and a mutation to index-matching
+    /// is not observable — which is exactly why the *behavior* is worth pinning rather than the
+    /// implementation. Distinct solid colors make a mislabeled thumbnail visible.
     func testARefreshThatReordersNeverMislabelsAThumbnail() async throws {
         // "b" and "c" first; "a" arrives later and sorts ahead of both, shifting every index.
         try writeSolidPNG(named: "b.png", red: 0.9, green: 0.1, blue: 0.1)
@@ -182,7 +182,7 @@ final class ThumbnailTests: TempDirectoryTestCase {
         return url
     }
 
-    /// The mean RGB of a thumbnail, so a mislabelled one is visible.
+    /// The mean RGB of a thumbnail, so a mislabeled one is visible.
     private func dominantChannel(of image: NSImage) throws -> (Int, Int, Int) {
         var rect = CGRect(origin: .zero, size: image.size)
         let cg = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))

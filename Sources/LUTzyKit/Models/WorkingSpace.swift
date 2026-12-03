@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// The one colour space LUTzy works in.
+/// The one color space LUTzy works in.
 ///
 /// Two things have to agree or the app is quietly wrong:
 ///
@@ -8,7 +8,7 @@ import CoreGraphics
 /// - **Output encoding** — the space every raster and every export encoder writes.
 ///
 /// Before this type they were four independent `CGColorSpace(name: .sRGB)!` literals that merely
-/// happened to agree, plus **two sites that passed no colour space at all**: `createCGImage` in
+/// happened to agree, plus **two sites that passed no color space at all**: `createCGImage` in
 /// `renderPreview` and `renderToNSImage` used the `CIContext` default while export forced sRGB. That
 /// is byte-identical at sRGB today and wrong the moment a wide-gamut source or a P3 output appears —
 /// a latent preview/export mismatch rather than a hypothetical one.
@@ -17,7 +17,7 @@ import CoreGraphics
 /// one value, they cannot desync: changing the default moves LUT interpolation and output encoding
 /// together, atomically, in one line.
 ///
-/// **Not covered, deliberately:** source *decode*. A P3 or Adobe RGB JPEG is still funnelled through
+/// **Not covered, deliberately:** source *decode*. A P3 or Adobe RGB JPEG is still funneled through
 /// its embedded profile into the `CIContext` working space, exactly as before. This seam governs how
 /// the cube is interpolated and how pixels are written out — not how they are read in.
 ///

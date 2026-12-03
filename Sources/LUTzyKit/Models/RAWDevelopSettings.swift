@@ -8,7 +8,7 @@ import CoreImage
 /// and configured before it produces an image; you cannot chain develop onto an already-developed
 /// `CIImage`. So develop is consumed at the source stage of the pipeline, and `ImageSource` carries a
 /// URL or `Data` rather than an image so the RAW can be re-developed per render. The asymmetry is
-/// forced by the framework, not a modelling preference. See `docs/PHASE2_SPEC.md` §4.2.
+/// forced by the framework, not a modeling preference. See `docs/PHASE2_SPEC.md` §4.2.
 ///
 /// **Every property is optional, and `nil` means "leave `CIRAWFilter` at its decoder default".** That
 /// is not a stylistic choice: several of these defaults *vary per image* (`baselineExposure`,
@@ -78,7 +78,7 @@ struct RAWDevelopSettings: Codable, Sendable, Equatable {
     ///
     /// Stored unconditionally, applied only where the OS has it. A document is a value, not a
     /// capability probe: the same edit opened on macOS 26 and on macOS 14 should be the same
-    /// document, so a machine that gains the API honours a document written before it.
+    /// document, so a machine that gains the API honors a document written before it.
     var highlightRecoveryEnabled: Bool?
 
     // MARK: - Neutral

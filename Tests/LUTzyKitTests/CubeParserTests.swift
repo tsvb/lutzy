@@ -2,7 +2,7 @@ import XCTest
 @testable import LUTzyKit
 
 /// `CubeParser` replaced a `String`-based parser for speed. The claim worth pinning is that it is a
-/// **drop-in**: so the old parser is kept here, verbatim in behaviour, as a reference, and the two
+/// **drop-in**: so the old parser is kept here, verbatim in behavior, as a reference, and the two
 /// must agree bit for bit on files written to be awkward. Then the fast float path is checked
 /// against `Float(String)` directly, and the two deliberate widenings are pinned as intended.
 final class CubeParserTests: TempDirectoryTestCase {

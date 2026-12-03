@@ -68,13 +68,13 @@ extension AdjustmentNode {
 
 /// One row in the Adjust inspector.
 ///
-/// The `DevelopControl` analogue, and deliberately the same shape: a value rather than a set of
+/// The `DevelopControl` analog, and deliberately the same shape: a value rather than a set of
 /// `if`s in a `ViewBuilder`, so which rows exist and what each one does can be asserted without
 /// instantiating a view — this repo has no SwiftUI view tests. **The declaration order below is the
 /// panel's layout order**, and it is canonical pipeline order with the multi-parameter nodes
 /// expanded in place.
 ///
-/// Nine rows over five nodes, rather than five rows with sub-sliders: "Colour Controls" is a
+/// Nine rows over five nodes, rather than five rows with sub-sliders: "Color Controls" is a
 /// `CIFilter` name, not a photographer's, and grouping three unrelated knobs under it leaks an
 /// implementation detail into the UI. See the Step 10b design doc §2.
 enum AdjustmentControl: String, Sendable, CaseIterable, Hashable {
@@ -309,7 +309,7 @@ extension AdjustmentControl {
     ///
     /// **The reflection is why the temperature range is 2000…11000 rather than Develop's
     /// 2000…50000.** `13000 − K` maps 2000…50000 onto 11000…−37000, and negative Kelvin is not a
-    /// colour. A range symmetric about 6500 makes the map a closed involution over itself: no
+    /// color. A range symmetric about 6500 makes the map a closed involution over itself: no
     /// clamping, no dead zone, and 6500 as the fixed point so identity survives the round trip.
     /// 2000…11000 is also the more useful photographic throw — Develop's upper bound is
     /// `CIRAWFilter`'s documented limit, which is a limit rather than a recommendation.

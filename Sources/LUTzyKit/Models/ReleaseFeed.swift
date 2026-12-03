@@ -4,7 +4,7 @@ import Foundation
 struct Release: Sendable, Equatable {
     let version: AppVersion
     let title: String
-    /// The release notes, as GitHub-flavoured Markdown.
+    /// The release notes, as GitHub-flavored Markdown.
     let notes: String
     /// The release page, for a build that cannot install itself.
     let pageURL: URL
