@@ -16,27 +16,29 @@ struct PreviewActionBar: View {
     let viewModel: AppViewModel
 
     var body: some View {
-        // The full bar where it fits; without the zoom group in a narrow window (the preview column
-        // can be 400 pt). Zoom stays reachable by pinch, Z, double-click and the View menu.
+        // The full bar where it fits; without the zoom group, then with icons only and a shorter
+        // LUT name, as the window narrows (the preview column can be 400 pt). Zoom stays reachable by
+        // pinch, Z, double-click and the View menu; every icon keeps its `.help`.
         ViewThatFits(in: .horizontal) {
-            bar(showsZoom: true)
-            bar(showsZoom: false)
+            bar(showsZoom: true, compact: false)
+            bar(showsZoom: false, compact: false)
+            bar(showsZoom: false, compact: true)
         }
         .controlSize(.small)
         .buttonStyle(.borderless)
     }
 
-    private func bar(showsZoom: Bool) -> some View {
-        HStack(spacing: 10) {
-            lutGroup
+    private func bar(showsZoom: Bool, compact: Bool) -> some View {
+        HStack(spacing: compact ? 8 : 10) {
+            lutGroup(compact: compact)
             divider
-            compareGroup
+            compareGroup(compact: compact)
             if showsZoom {
                 divider
                 zoomGroup
             }
             divider
-            closeButton
+            closeButton(compact: compact)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
@@ -50,13 +52,15 @@ struct PreviewActionBar: View {
 
     // MARK: - LUT
 
-    private var lutGroup: some View {
+    private func lutGroup(compact: Bool) -> some View {
         HStack(spacing: 6) {
-            SwatchStrip(colors: viewModel.selectedLUT?.swatches ?? CubeLUT.referencePatches)
+            if !compact {
+                SwatchStrip(colors: viewModel.selectedLUT?.swatches ?? CubeLUT.referencePatches)
+            }
             Text(viewModel.lutBarTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: 180, alignment: .leading)
+                .frame(maxWidth: compact ? 100 : 180, alignment: .leading)
                 .foregroundStyle(viewModel.canRemoveLUT ? .primary : .secondary)
                 .help(viewModel.selectedLUT.map { "\($0.name) — \($0.size)³" } ?? viewModel.lutBarTitle)
 
@@ -83,9 +87,9 @@ struct PreviewActionBar: View {
 
     // MARK: - Compare
 
-    private var compareGroup: some View {
+    private func compareGroup(compact: Bool) -> some View {
         HStack(spacing: 8) {
-            OriginalHoldButton(viewModel: viewModel)
+            OriginalHoldButton(viewModel: viewModel, compact: compact)
                 // Side by side already shows the original beside the grade.
                 .disabled(!viewModel.isComparisonAvailable || viewModel.isSideBySide)
 
@@ -121,11 +125,11 @@ struct PreviewActionBar: View {
 
     /// A word, not another ✕: two ✕ glyphs side by side is exactly the ambiguity the bar is meant
     /// to remove. This one closes the image (and an open source folder), not the LUT.
-    private var closeButton: some View {
+    private func closeButton(compact: Bool) -> some View {
         Button { viewModel.closeImage() } label: {
             Label("Close", systemImage: "xmark.square")
         }
-        .labelStyle(.titleAndIcon)
+        .labelStyle(CompactableLabelStyle(compact: compact))
         .help(viewModel.collection.isActive
               ? "Close the image and the source folder"
               : "Close the image")
@@ -139,6 +143,7 @@ struct PreviewActionBar: View {
 /// never stick on screen. `onDisappear` covers the bar itself going away mid-press.
 private struct OriginalHoldButton: View {
     let viewModel: AppViewModel
+    var compact = false
     @Environment(\.isEnabled) private var isEnabled
     /// Whether *this* button is showing the original, so letting go of it — or it disappearing —
     /// never cancels a Space hold that is showing it instead.
@@ -146,7 +151,7 @@ private struct OriginalHoldButton: View {
 
     var body: some View {
         Label("Original", systemImage: "circle.lefthalf.filled")
-            .labelStyle(.titleAndIcon)
+            .labelStyle(CompactableLabelStyle(compact: compact))
             .foregroundStyle(isEnabled ? (viewModel.isShowingOriginal ? Color.accentColor : .primary) : .secondary)
             .contentShape(Rectangle())
             .onLongPressGesture(minimumDuration: .infinity, perform: {}, onPressingChanged: { pressing in
@@ -166,5 +171,21 @@ private struct OriginalHoldButton: View {
                 }
             }
             .help("Hold to see the original (Space)")
+    }
+}
+
+/// Title and icon, or the icon alone in the bar's narrowest layout.
+private struct CompactableLabelStyle: LabelStyle {
+    let compact: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if compact {
+            configuration.icon
+        } else {
+            HStack(spacing: 4) {
+                configuration.icon
+                configuration.title
+            }
+        }
     }
 }
