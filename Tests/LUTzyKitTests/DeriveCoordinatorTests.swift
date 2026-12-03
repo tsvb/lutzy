@@ -314,4 +314,98 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         }
         XCTAssertEqual(errorCount, 1, "the second request should have been ignored, not queued")
     }
+
+    // MARK: - A cancel after the extractor's last check
+
+    private static func finishedResult() -> RecipeExtractor.Result {
+        RecipeExtractor.Result(
+            cube: [SIMD3<Float>](repeating: SIMD3(0.25, 0.5, 0.75), count: 8),
+            size: 2,
+            report: RecipeReport(
+                toneCurve: [], saturationRatio: 1, sharpeningRatio: 1, sampleCount: 1,
+                cubeCoveragePercent: 100, alignmentShift: (dx: 0, dy: 0), cameraInfo: nil
+            )
+        )
+    }
+
+    /// An extractor that has already passed its last cancellation check — it never polls again —
+    /// and returns only when the test opens `gate`. That is the window the generation guard closes.
+    private func heldExtraction(_ gate: DispatchSemaphore) -> DeriveCoordinator.Extraction {
+        let result = Self.finishedResult()
+        return { _, _, _, _, _ in
+            gate.wait()
+            return result
+        }
+    }
+
+    /// **A derive canceled after the extractor's last check publishes nothing.** It used to: the
+    /// cancel only reached `Task.isCancelled`, which nothing polled any more, so the closed sheet's
+    /// derive went on to install its LUT, select it in the window, and report "Recipe derived" over
+    /// "Derive canceled". Its scratch cube must not be left behind either.
+    func testADeriveCanceledAfterTheExtractorFinishesPublishesNothing() async throws {
+        let coordinator = DeriveCoordinator()
+        let gate = DispatchSemaphore(value: 0)
+        coordinator.extract = heldExtraction(gate)
+        var derived: [CubeLUT] = []
+        var statuses: [String] = []
+        coordinator.onDerived = { derived.append($0) }
+        coordinator.onStatus = { statuses.append($0) }
+
+        let jpg = tempDirectory.appendingPathComponent("late-\(UUID().uuidString).jpg")
+        coordinator.present()
+        coordinator.derive(rawURL: tempDirectory.appendingPathComponent("x.dng"), jpgURL: jpg)
+        let running = try XCTUnwrap(coordinator.runningTask)
+        coordinator.dismiss()
+        gate.signal()
+        await running.value
+
+        XCTAssertEqual(derived.count, 0, "a canceled derive must not select its LUT")
+        XCTAssertNil(coordinator.derivedLUT)
+        XCTAssertNil(coordinator.report)
+        XCTAssertFalse(coordinator.isDeriving)
+        XCTAssertEqual(statuses.last, "Derive canceled")
+
+        let name = DeriveCoordinator.derivedName(forJPG: jpg, size: 2)
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: DeriveCoordinator.scratchRoot, includingPropertiesForKeys: nil
+        )) ?? []
+        let leftover = folders.filter {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("\(name).cube").path)
+        }
+        XCTAssertEqual(leftover, [], "a discarded derive must remove the scratch cube it wrote")
+    }
+
+    /// **And it cannot touch the derive that replaced it.** `dismiss()` clears `isDeriving`, so a new
+    /// derive can start while the canceled one is still finishing. The stale one used to mark the new
+    /// one finished and install its own result in the new one's place.
+    func testALateFinishFromACanceledDeriveLeavesTheNextOneAlone() async throws {
+        let coordinator = DeriveCoordinator()
+        var derived: [CubeLUT] = []
+        coordinator.onDerived = { derived.append($0) }
+        let raw = tempDirectory.appendingPathComponent("x.dng")
+        let jpg = tempDirectory.appendingPathComponent("y.jpg")
+
+        let firstGate = DispatchSemaphore(value: 0)
+        coordinator.extract = heldExtraction(firstGate)
+        coordinator.derive(rawURL: raw, jpgURL: jpg)
+        let first = try XCTUnwrap(coordinator.runningTask)
+        coordinator.dismiss()
+
+        let secondGate = DispatchSemaphore(value: 0)
+        coordinator.extract = heldExtraction(secondGate)
+        coordinator.derive(rawURL: raw, jpgURL: jpg)
+        let second = try XCTUnwrap(coordinator.runningTask)
+
+        firstGate.signal()
+        await first.value
+        XCTAssertTrue(coordinator.isDeriving, "the stale derive must not mark the running one finished")
+        XCTAssertNil(coordinator.derivedLUT, "the stale derive's result must not be installed")
+        XCTAssertEqual(derived.count, 0)
+
+        secondGate.signal()
+        await second.value
+        XCTAssertFalse(coordinator.isDeriving)
+        XCTAssertNotNil(coordinator.derivedLUT, "the live derive still publishes")
+        XCTAssertEqual(derived.count, 1)
+    }
 }
