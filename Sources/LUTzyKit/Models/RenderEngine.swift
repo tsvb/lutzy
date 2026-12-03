@@ -104,21 +104,27 @@ protocol RenderEngining: Sendable {
 /// pinned to sRGB regardless of `WorkingSpace.current`. Two context-owning types in the module, one
 /// in the render path, and `RenderStackTests` fails if a third appears.
 ///
-/// **Two instances, since the export split:** `shared` for what is on screen and `export` for files.
-/// An actor runs one call at a time, so while both shared one instance a full-resolution encode held
-/// it for its whole duration, and every preview frame queued behind it — Export All froze the
-/// sliders for the length of the batch. Same type, same pipeline, same rasterizer, so preview/export
-/// parity is unaffected; only the queue and the context's caching policy differ.
+/// **Two instances per window:** one for what is on screen and one for files (`forScreen()`,
+/// `forExport()`). An actor runs one call at a time, so while both shared one instance a
+/// full-resolution encode held it for its whole duration, and every preview frame queued behind it —
+/// Export All froze the sliders for the length of the batch. Same type, same pipeline, same
+/// rasterizer, so preview/export parity is unaffected; only the queue and the context's caching
+/// policy differ.
+///
+/// **Per window, not per process.** These used to be two `static let`s shared by every window, and
+/// the developed-source memo below holds one entry: two windows on different images evicted each
+/// other's on every frame, so both re-decoded their file per render. A window now owns its engines,
+/// and they — with the memo and the preview's `CIRAWFilter` — go when the window closes.
 actor RenderEngine: RenderEngining {
 
-    /// The engine behind everything on screen: previews, the comparison baseline, the histogram, and
-    /// the RAW capability probe.
-    static let shared = RenderEngine()
+    /// An engine for everything on screen in one window: previews, the comparison baseline, the
+    /// histogram, and the RAW capability probe.
+    static func forScreen() -> RenderEngine { RenderEngine() }
 
-    /// The engine behind every export, single and batch, so encodes never queue in front of a
+    /// An engine for one window's exports, single and batch, so encodes never queue in front of a
     /// preview frame. Does not cache intermediates: an export renders a full-resolution graph once,
     /// and keeping its intermediates would pin that memory for nothing.
-    static let export = RenderEngine(cachesIntermediates: false)
+    static func forExport() -> RenderEngine { RenderEngine(cachesIntermediates: false) }
 
     private let context: CIContext
 
@@ -417,6 +423,14 @@ actor RenderEngine: RenderEngining {
         let key = DevelopedKey(source: source, rawDevelop: rawDevelop, scale: scale)
         if key == developedKey, let developedImage { return developedImage }
 
+        // A miss replaces the entry, so let go of it first rather than hold two developed images at
+        // the peak. And a preview RAW filter kept for a *different* file is dead weight: moving from
+        // a RAW to a JPEG used to leave the RAW's decoder, and everything it had decoded, held
+        // until the next RAW came along.
+        developedKey = nil
+        developedImage = nil
+        if rawFilterEntry?.source != source { rawFilterEntry = nil }
+
         let developed: CIImage?
         switch source.kind {
         case .raw:
@@ -438,7 +452,6 @@ actor RenderEngine: RenderEngining {
     /// configured with.
     private struct RAWFilterEntry {
         let source: ImageSource
-        let scale: RenderScale
         let filter: CIRAWFilter
         var applied: RAWDevelopSettings
     }
@@ -458,9 +471,13 @@ actor RenderEngine: RenderEngining {
     /// new `CIRAWFilter` from the file: re-opening and re-parsing a RAW tens of times a second. Now
     /// the filter for the open image is kept, and a develop change re-runs `apply(to:)` on it.
     ///
-    /// Reuse requires the same source and scale, and that the new settings clear no field the old
-    /// ones set — `RAWDevelopSettings.canBeApplied(over:)` explains why a Reset has to rebuild. Every
-    /// other case builds a fresh filter, exactly as before, so the worst case is the old cost.
+    /// Reuse requires the same source, and that the new settings clear no field the old ones set —
+    /// `RAWDevelopSettings.canBeApplied(over:)` explains why a Reset has to rebuild. Every other case
+    /// builds a fresh filter, exactly as before, so the worst case is the old cost.
+    ///
+    /// **The scale is not part of the condition.** It used to be, and a pinch or a window resize
+    /// changes the scale on every tick — so each tick re-opened the file. `scaleFactor` is just
+    /// another property of the filter, set per render by `RenderPipeline.applyScale` on both paths.
     ///
     /// **Preview only.** Export builds its own filter per call through `RenderPipeline`, so nothing a
     /// preview drag did to this filter can reach a file.
@@ -469,9 +486,10 @@ actor RenderEngine: RenderEngining {
         _ rawDevelop: RAWDevelopSettings,
         _ scale: RenderScale
     ) -> CIImage? {
-        if let entry = rawFilterEntry, entry.source == source, entry.scale == scale,
+        if let entry = rawFilterEntry, entry.source == source,
            rawDevelop.canBeApplied(over: entry.applied) {
             rawDevelop.apply(to: entry.filter)
+            RenderPipeline.applyScale(scale, to: entry.filter)
             rawFilterEntry?.applied = rawDevelop
             rawFilterReuses += 1
             return entry.filter.outputImage
@@ -483,15 +501,11 @@ actor RenderEngine: RenderEngining {
         }
         rawFiltersBuilt += 1
         let image = RenderPipeline.configure(filter, rawDevelop: rawDevelop, scale: scale)
-        rawFilterEntry = RAWFilterEntry(source: source, scale: scale, filter: filter, applied: rawDevelop)
+        rawFilterEntry = RAWFilterEntry(source: source, filter: filter, applied: rawDevelop)
         return image
     }
 
-    /// Drop the developed-source memo and the preview's RAW filter. Not needed for correctness — the
-    /// keys cover every input — but it lets a caller release them when no image is on screen.
-    func invalidateSourceCache() {
-        developedKey = nil
-        developedImage = nil
-        rawFilterEntry = nil
-    }
+    /// Whether a preview `CIRAWFilter` is being kept. Internal for the test that pins it is let go
+    /// once the image on screen is no longer that RAW.
+    var holdsPreviewRAWFilter: Bool { rawFilterEntry != nil }
 }

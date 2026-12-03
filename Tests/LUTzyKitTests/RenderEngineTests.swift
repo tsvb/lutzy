@@ -139,6 +139,75 @@ final class RenderEngineTests: TempDirectoryTestCase {
         XCTAssertEqual(reuses, 3, "every step that only set or changed fields should have reused")
     }
 
+    /// **A pinch rescales the preview's RAW filter instead of re-opening the file.** The filter
+    /// used to be kept only for one scale, and a pinch or a window resize moves the scale on every
+    /// tick — so every tick rebuilt a `CIRAWFilter` from the file. Now the kept filter's
+    /// `scaleFactor` is rewritten, and each step must still render exactly what a fresh filter does,
+    /// including the way back up to 100%, which has to write 1.0 over a smaller factor.
+    ///
+    /// A small fixed region, so the 100% step rasterizes a patch rather than the whole sensor.
+    func testAPinchRescalesThePreviewFilterAndMatchesAFreshOne() async throws {
+        guard let rawURL = Fixtures.localRAWURL else {
+            throw XCTSkip("no local RAW; see Fixtures.localRAWURL")
+        }
+        let raw = ImageSource(url: rawURL, nativeExtent: .zero)
+        let patch = CGRect(x: 0.45, y: 0.45, width: 0.04, height: 0.04)
+        var develop = RAWDevelopSettings()
+        develop.exposure = 0.4
+        let document = EditDocument(rawDevelop: develop)
+
+        let steps: [(String, RenderScale)] = [
+            ("fit", .preview(maxSize: CGSize(width: 800, height: 600))),
+            ("pinch 25%", .region(factor: 0.25, rect: patch)),
+            ("pinch 40%", .region(factor: 0.4, rect: patch)),
+            ("pinch 100%", .region(factor: 1.0, rect: patch)),
+            ("back to 30%", .region(factor: 0.3, rect: patch)),
+        ]
+
+        let reusing = RenderEngine()
+        for (label, scale) in steps {
+            let reused = await reusing.makeCGImage(
+                source: raw, document: document, lut: nil, scale: scale, space: .current
+            )
+            let fresh = await RenderEngine().makeCGImage(
+                source: raw, document: document, lut: nil, scale: scale, space: .current
+            )
+            assertPixelsEqual(
+                try Pixels.bytes(of: try XCTUnwrap(reused, label)),
+                try Pixels.bytes(of: try XCTUnwrap(fresh, label)),
+                "\(label): a rescaled filter must render what a fresh one does"
+            )
+        }
+
+        let built = await reusing.rawFiltersBuilt
+        let reuses = await reusing.rawFilterReuses
+        XCTAssertEqual(built, 1, "only the open should build a filter; a scale change must not")
+        XCTAssertEqual(reuses, steps.count - 1)
+    }
+
+    /// **Moving from a RAW to a standard image lets the RAW's filter go.** The preview's
+    /// `CIRAWFilter` used to be replaced only by the next RAW, so stepping onto a JPEG kept the
+    /// previous RAW's decoder, and what it had decoded, for as long as no other RAW was opened.
+    func testMovingToAStandardImageReleasesThePreviewRAWFilter() async throws {
+        guard let rawURL = Fixtures.localRAWURL else {
+            throw XCTSkip("no local RAW; see Fixtures.localRAWURL")
+        }
+        let engine = RenderEngine()
+        let box = RenderScale.preview(maxSize: CGSize(width: 400, height: 300))
+        let raw = ImageSource(url: rawURL, nativeExtent: .zero)
+
+        let rawImage = await engine.makeCGImage(
+            source: raw, document: EditDocument(), lut: nil, scale: box, space: .current
+        )
+        XCTAssertNotNil(rawImage)
+        let heldWhileOnScreen = await engine.holdsPreviewRAWFilter
+        XCTAssertTrue(heldWhileOnScreen, "the RAW on screen keeps its filter — the reuse depends on it")
+
+        _ = try await render(engine, EditDocument(), scale: box)
+        let heldAfter = await engine.holdsPreviewRAWFilter
+        XCTAssertFalse(heldAfter, "a RAW no longer on screen must not keep its decoder")
+    }
+
     // MARK: - Parity
 
     /// The whole point of Phase 2, asserted directly: the same document rendered for display and

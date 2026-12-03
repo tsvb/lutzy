@@ -296,12 +296,16 @@ final class AppViewModel {
 
     /// The renderer. An `any RenderEngining` rather than the concrete actor so a test can drive the
     /// preview flow without a GPU — the reason Step 4 introduced the protocol.
-    private let engine: any RenderEngining
+    ///
+    /// Internal rather than private only so `AppViewModelTests` can check that two windows do not
+    /// share one (`forWindow()`); nothing outside this file renders through it.
+    let engine: any RenderEngining
 
     /// The renderer behind exports, handed to `export`. Separate from `engine` in the app so a
     /// full-resolution encode never holds the actor a preview frame is waiting on — see
-    /// `RenderEngine.export`. Held here as well only so a library rescan can drop its cube filters.
-    private let exportEngine: any RenderEngining
+    /// `RenderEngine.forExport()`. Held here as well only so a library rescan can drop its cube
+    /// filters. Internal for the same test as `engine`.
+    let exportEngine: any RenderEngining
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     /// Redeeming the file promises of a Photos drop. Superseded by the next drop.
     @ObservationIgnored private var dropTask: Task<Void, Never>?
@@ -320,10 +324,10 @@ final class AppViewModel {
     /// - Parameters:
     ///   - engine: Renders everything on screen.
     ///   - exportEngine: Renders exports. `nil` means "the same as `engine`", which is what a test
-    ///     driving one `FakeRenderEngine` wants. **The app passes `RenderEngine.export`** — see
-    ///     `ContentView` — so Export All cannot stall the preview.
+    ///     driving one `FakeRenderEngine` wants. **The app passes its own export engine** — see
+    ///     `forWindow()` — so Export All cannot stall the preview.
     init(
-        engine: any RenderEngining = RenderEngine.shared,
+        engine: any RenderEngining = RenderEngine.forScreen(),
         exportEngine: (any RenderEngining)? = nil,
         updates: UpdateCoordinator = UpdateCoordinator()
     ) {
@@ -353,6 +357,16 @@ final class AppViewModel {
         // Quiet unless there is something newer; a no-op in a `swift run` build or a test, which
         // have no version to compare. See `UpdateCoordinator`.
         updates.checkAutomaticallyIfDue()
+    }
+
+    /// The view model for one new window, with **its own** pair of engines.
+    ///
+    /// Each window used to render through process-wide engines, and the screen engine's
+    /// developed-source memo holds one image: two windows on different images evicted each other's
+    /// entry every frame and re-decoded their files per render. Nothing rendered wrong; both got
+    /// slower. A window's engines now live and die with it.
+    static func forWindow() -> AppViewModel {
+        AppViewModel(engine: RenderEngine.forScreen(), exportEngine: RenderEngine.forExport())
     }
 
     /// Point the coordinators' status/error output at this view model, which

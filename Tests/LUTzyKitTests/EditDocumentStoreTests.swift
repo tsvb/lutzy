@@ -72,6 +72,74 @@ final class EditDocumentStoreTests: XCTestCase {
         XCTAssertFalse(store.canRedo(a))
     }
 
+    /// **A drag that ends where it started gives Redo back** (B26). Its first tick cleared Redo,
+    /// and `finishStep` then dropped the step as moving nothing — so the user lost their redo
+    /// history to an edit that never happened. Mid-drag Redo is still unavailable, as it should be
+    /// while the drag is a real change; it returns only once the drag is over and came to nothing.
+    func testADragThatEndsWhereItStartedKeepsRedo() throws {
+        var store = EditDocumentStore()
+        store.record(EditChange(before: document(), after: document(exposure: 1)), for: a)
+        let undone = try XCTUnwrap(store.undo(document(exposure: 1), for: a))
+        XCTAssertTrue(store.canRedo(a))
+
+        store.record(EditChange(before: undone, after: document(vibrance: 0.4)), for: a)
+        XCTAssertFalse(store.canRedo(a), "mid-drag, the drag is a change and Redo is gone")
+        store.record(EditChange(before: document(vibrance: 0.4), after: undone),
+                     for: a, extendingLast: true)
+        store.finishStep(for: a)
+
+        XCTAssertTrue(store.canRedo(a), "the drag came to nothing, so Redo must come back")
+        XCTAssertFalse(store.canUndo(a))
+        XCTAssertEqual(store.redo(undone, for: a), document(exposure: 1))
+    }
+
+    /// And a drag that does end somewhere else still clears Redo — for good, so a later round-trip
+    /// drag cannot bring the old redo history back.
+    func testADragThatMovesSomethingStillClearsRedo() throws {
+        var store = EditDocumentStore()
+        store.record(EditChange(before: document(), after: document(exposure: 1)), for: a)
+        let undone = try XCTUnwrap(store.undo(document(exposure: 1), for: a))
+
+        store.record(EditChange(before: undone, after: document(vibrance: 0.4)), for: a)
+        store.finishStep(for: a)
+        XCTAssertFalse(store.canRedo(a))
+
+        store.record(EditChange(before: document(vibrance: 0.4), after: document(vibrance: 0.6)), for: a)
+        store.record(EditChange(before: document(vibrance: 0.6), after: document(vibrance: 0.4)),
+                     for: a, extendingLast: true)
+        store.finishStep(for: a)
+        XCTAssertFalse(store.canRedo(a), "an older step's redo history must not resurface")
+        XCTAssertTrue(store.canUndo(a))
+    }
+
+    /// A fold is a change too. When a drag's first tick moves nothing it opens no step, and the
+    /// next tick folds into whatever step came before — which must still clear Redo, as the old
+    /// clear-on-every-record did.
+    func testAFoldIntoAnEarlierStepStillClearsRedo() throws {
+        var store = EditDocumentStore()
+        store.record(EditChange(before: document(), after: document(vibrance: 0.2)), for: a)
+        store.record(EditChange(before: document(vibrance: 0.2), after: document(exposure: 1, vibrance: 0.2)),
+                     for: a)
+        _ = store.undo(document(exposure: 1, vibrance: 0.2), for: a)
+        XCTAssertTrue(store.canRedo(a))
+
+        store.record(EditChange(before: document(vibrance: 0.2), after: document(vibrance: 0.2)), for: a)
+        store.record(EditChange(before: document(vibrance: 0.2), after: document(vibrance: 0.5)),
+                     for: a, extendingLast: true)
+        XCTAssertFalse(store.canRedo(a), "a folded change is still a change")
+    }
+
+    /// A change that moves nothing leaves Redo alone — an option-click reset of a control already
+    /// at its default, say.
+    func testANoOpChangeLeavesRedoAlone() throws {
+        var store = EditDocumentStore()
+        store.record(EditChange(before: document(), after: document(exposure: 1)), for: a)
+        let undone = try XCTUnwrap(store.undo(document(exposure: 1), for: a))
+
+        store.record(EditChange(before: undone, after: undone), for: a)
+        XCTAssertTrue(store.canRedo(a))
+    }
+
     /// Per image: one image's history is invisible from another.
     func testHistoryIsPerImage() {
         var store = EditDocumentStore()

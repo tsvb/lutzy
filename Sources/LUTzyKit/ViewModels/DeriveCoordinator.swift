@@ -46,6 +46,37 @@ final class DeriveCoordinator {
     @ObservationIgnored private var scratchURL: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
 
+    /// Bumped by every `derive` and by every cancel. A derive publishes only while the generation it
+    /// started with is still current.
+    ///
+    /// **Why `Task.isCancelled` was not enough.** The extractor polls cancellation between stages,
+    /// but its last poll is before it returns; a `dismiss()` landing after that — while the scratch
+    /// cube is written, or while the result waits for the main actor — was ignored, and the canceled
+    /// derive went on to publish its LUT and *select it* in the window. Worse, `dismiss()` has
+    /// already cleared `isDeriving`, so a new derive could be running by then, and the stale one
+    /// would overwrite its state and mark it finished. Checked on the main actor, where `dismiss()`
+    /// runs, so the check and a cancel cannot interleave.
+    @ObservationIgnored private var generation = 0
+
+    /// Runs the extraction. `RecipeExtractor.derive` in the app; a test substitutes one it can hold
+    /// open, which is the only way to land a cancel *after* the extractor's last cancellation check.
+    typealias Extraction = @Sendable (
+        _ rawURL: URL, _ jpgURL: URL, _ options: RecipeExtractor.Options,
+        _ progress: @escaping @Sendable (Double, String) -> Void,
+        _ isCancelled: @escaping @Sendable () -> Bool
+    ) throws -> RecipeExtractor.Result
+
+    @ObservationIgnored var extract: Extraction = { rawURL, jpgURL, options, progress, isCancelled in
+        try RecipeExtractor.derive(
+            rawURL: rawURL, jpgURL: jpgURL, options: options,
+            progress: progress, isCancelled: isCancelled
+        )
+    }
+
+    /// The most recent derive's task, for a test to await. `nil` before the first derive and after
+    /// a cancel; a finished derive's handle stays until the next one replaces it.
+    var runningTask: Task<Void, Never>? { task }
+
     init() {
         _ = Self.launchSweep
     }
@@ -74,6 +105,7 @@ final class DeriveCoordinator {
     func dismiss() {
         isSheetPresented = false
         guard isDeriving else { return }
+        generation += 1
         task?.cancel()
         task = nil
         isDeriving = false
@@ -123,6 +155,9 @@ final class DeriveCoordinator {
         onStatus?("Deriving recipe…")
 
         let options = extractorOptions
+        let extract = self.extract
+        generation += 1
+        let startedAs = generation
 
         // Clean up any previous scratch file.
         if let previous = scratchURL {
@@ -132,17 +167,18 @@ final class DeriveCoordinator {
 
         task = Task.detached {
             do {
-                let result = try RecipeExtractor.derive(
-                    rawURL: rawURL,
-                    jpgURL: jpgURL,
-                    options: options,
-                    progress: { progress, stage in
+                let result = try extract(
+                    rawURL,
+                    jpgURL,
+                    options,
+                    { progress, stage in
                         Task { @MainActor in
+                            guard self.generation == startedAs else { return }
                             self.progress = progress
                             self.stage = stage
                         }
                     },
-                    isCancelled: { Task.isCancelled }
+                    { Task.isCancelled }
                 )
 
                 let name = Self.derivedName(forJPG: jpgURL, size: result.size)
@@ -152,6 +188,11 @@ final class DeriveCoordinator {
                 let lut = Self.makeDerivedLUT(cube: result.cube, size: result.size, name: name)
 
                 await MainActor.run {
+                    // Canceled, or superseded, after the extractor's last check: discard.
+                    guard self.generation == startedAs else {
+                        Self.removeScratch(at: scratch)
+                        return
+                    }
                     self.derivedLUT = lut
                     self.report = result.report
                     self.scratchURL = scratch
@@ -168,6 +209,8 @@ final class DeriveCoordinator {
                 return
             } catch {
                 await MainActor.run {
+                    // A canceled derive's failure is not news, and must not reset a newer one.
+                    guard self.generation == startedAs else { return }
                     self.isDeriving = false
                     self.progress = 0
                     self.stage = ""

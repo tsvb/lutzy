@@ -10,6 +10,48 @@ import simd
 @MainActor
 final class AppViewModelTests: TempDirectoryTestCase {
 
+    /// **Each window renders through its own engines.** They used to be two process-wide
+    /// `static let`s, and the screen engine's developed-source memo holds one image, so two windows
+    /// on different images evicted each other's every frame. `ContentView` builds its view model
+    /// with `forWindow()`; two calls must not share either engine, and a window's screen and export
+    /// engines must stay apart (an encode would otherwise hold the actor its preview waits on).
+    func testEachWindowGetsItsOwnEngines() throws {
+        let first = AppViewModel.forWindow()
+        let second = AppViewModel.forWindow()
+
+        let screenA = try XCTUnwrap(first.engine as? RenderEngine)
+        let screenB = try XCTUnwrap(second.engine as? RenderEngine)
+        let exportA = try XCTUnwrap(first.exportEngine as? RenderEngine)
+        let exportB = try XCTUnwrap(second.exportEngine as? RenderEngine)
+
+        XCTAssertFalse(screenA === screenB, "two windows must not share a screen engine")
+        XCTAssertFalse(exportA === exportB, "two windows must not share an export engine")
+        XCTAssertFalse(screenA === exportA, "an export must not queue in front of the window's preview")
+    }
+
+    /// **And they go when the window does.** Per-window engines make a leaked view model cost a
+    /// CIContext pair and whatever the memo holds, where a shared engine hid that, so the release is
+    /// checked rather than assumed: drop the view model and both engines must be freed.
+    func testAWindowsEnginesAreReleasedWithIt() async throws {
+        weak var screen: RenderEngine?
+        weak var export: RenderEngine?
+        do {
+            let viewModel = AppViewModel.forWindow()
+            screen = viewModel.engine as? RenderEngine
+            export = viewModel.exportEngine as? RenderEngine
+            XCTAssertNotNil(screen)
+            XCTAssertNotNil(export)
+        }
+        // Tasks the init started (the launch scans, the update check) may hold the view model
+        // briefly; give them a moment to finish rather than racing them.
+        let deadline = Date().addingTimeInterval(5)
+        while screen != nil || export != nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(screen, "the screen engine outlived its window")
+        XCTAssertNil(export, "the export engine outlived its window")
+    }
+
     func testExportStatusReachesTheStatusBar() {
         let viewModel = AppViewModel()
         viewModel.export.onStatus?("Exported: photo.jpg")

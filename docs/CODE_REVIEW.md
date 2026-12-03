@@ -79,7 +79,8 @@ preview frame waits on. And the preview keeps its `CIRAWFilter` between renders:
 reconfigures it instead of re-opening the file, unless a field was reset, which still rebuilds
 (`RAWDevelopSettings.canBeApplied(over:)`). Whether the reused filter is pixel-identical to a fresh
 one is checked only where a DNG exists — `RenderEngineTests.testADevelopDragReusesThePreviewFilterAndMatchesAFreshOne`
-skips on CI.
+skips on CI. (*Since 12/2026* both engines are per window rather than per process — see B25 — and
+the kept filter survives a scale change too — see B28.)
 
 **And the LUT library stopped holding every table** (11/2026). A file-backed `CubeLUT` keeps its
 name, size and swatches and re-reads its `.cube` when a filter is built; each engine's
@@ -414,11 +415,19 @@ untenable: ⌘Z has to undo in one window. **Fix:** `LUTzyCommands` reads the fr
 model through `@FocusedValue`, published by `ContentView` with `focusedSceneValue`, and each item is
 disabled when no LUTzy window is in front. Export and Export All are disabled during an export,
 which B19 could not do. The Settings window's two buttons act on `AppViewModel.lastActive`, the last
-window in front. No notifications remain. **Still open:** every window shares
-`RenderEngine.shared`, whose one-entry developed-source memo two windows on different images evict
-from each other — slower, not wrong. No test: the menu bar needs a UI session.
+window in front. No notifications remain. No test: the menu bar needs a UI session.
 
-### B26 — Step 11 review leftovers · Low · [open]
+**The engine half, fixed since** (12/2026). Every window used to share `RenderEngine.shared`, whose
+one-entry developed-source memo two windows on different images evicted from each other — slower,
+not wrong. `ContentView` now builds its view model with `AppViewModel.forWindow()`, which gives the
+window its own screen and export engines; they are released with it.
+`AppViewModelTests.testEachWindowGetsItsOwnEngines`, `testAWindowsEnginesAreReleasedWithIt`.
+**One side effect, accepted:** a rescan used to flush the shared cube-filter caches for every
+window, so a `.cube` replaced in place reached all of them. Now each window flushes only its own
+engines on its own rescan; another window keeps rendering a cached filter until it rescans (⌘R),
+and its export engine, if it holds no filter for that LUT yet, reads the new file meanwhile.
+
+### B26 — Step 11 review leftovers · Low · [partly fixed]
 
 An independent read of the Step 11 stack before merge found three Medium defects, fixed in the same
 PR: a drag across an image switch, undo or redo became one step per tick; a Photos import left
@@ -430,7 +439,10 @@ Return took ⌘Z away from the image. What remains, all Low:
   search field cannot be undone either.
 - **Option-click reset can leave an extra step.** The slider jumps to the clicked point inside its
   editing session, and the reset records a second step after it.
-- **A drag that ends where it started still clears Redo**, since `record` clears it on every tick.
+- ~~**A drag that ends where it started still clears Redo**, since `record` clears it on every tick.~~
+  **[fixed]** (12/2026): a new step sets the redo history aside, `finishStep` restores it if the step
+  is dropped as moving nothing, and a change that opens no step leaves it alone.
+  `EditDocumentStoreTests.testADragThatEndsWhereItStartedKeepsRedo` and its `EditHistoryTests` twin.
 - **Symlink resolution on the main actor.** `loadFromFolder(_:keeping:)` and `batchExportRequest`
   resolve paths per item there; on a slow volume that is the stall the scan moved off-main to avoid.
 - **Unverified in a UI session:** that `Slider` reports `onEditingChanged(true)` before its first
@@ -500,7 +512,8 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   type in Phase 2 Step 7, along with `renderPreview`, `export` and `histogram`, all of which the engine
   now owns.
 - `dismissRecipeExtractor` claimed the scratch `.cube` was "cleared … on app exit". Nothing cleared it.
-  **[partly fixed]** — a canceled derive no longer writes one; a completed one is still kept
+  **[partly fixed]** — a canceled derive leaves none (true only since B27: one canceled after the
+  extractor's last check writes its cube, then removes it); a completed one is still kept
   deliberately (so the sheet can be reopened) and left to the OS temp sweep. **Phase 2 Step 9 did not
   change this**, deliberately: it changed what *names* a derived LUT (a content hash, no longer the
   temp path) and left the file bookkeeping exactly as it was.
@@ -740,6 +753,41 @@ The through-line: **every one of these is a sentence that was true when written.
 at the time. That is what makes prose an unreliable place to keep a fact, and why the fixes that
 matter in both passes were the mechanical ones — `DocumentedTestNamesTests`, `code-diff-gate.sh`,
 `--check` — rather than the corrected sentences.
+
+### B27 — A derive canceled after its last check still published its LUT · Low · [fixed]
+
+`dismiss()` cancels the derive task, but the extractor polls `Task.isCancelled` only between
+stages, and its last poll comes before it returns. A cancel in the gap — while the scratch cube was
+written, or while the result waited for the main actor — was never seen: the closed sheet's derive
+installed its LUT, **selected it in the window**, said "Recipe derived" over "Derive canceled", and
+left its scratch cube. `dismiss()` also clears `isDeriving`, so a new derive could be running by
+then, and the stale one marked it finished. **Fix:** a generation counter, bumped by `derive` and
+by a cancel and checked on the main actor, gates the publish, the failure report and progress; a
+discarded result removes its scratch file. The extraction is injectable (`DeriveCoordinator.extract`)
+so a test can hold it past its last check.
+`DeriveCoordinatorTests.testADeriveCanceledAfterTheExtractorFinishesPublishesNothing`,
+`testALateFinishFromACanceledDeriveLeavesTheNextOneAlone`.
+
+### B28 — The preview's RAW decoder: rebuilt per pinch tick, kept after moving on · Low · [fixed]
+
+The preview keeps its `CIRAWFilter` so a develop drag reconfigures it instead of re-opening the file
+— but only at the scale it was built for, and a pinch or a window resize changes the scale on every
+tick, so each tick re-opened and re-parsed the RAW. And it was replaced only by the *next* RAW:
+stepping onto a JPEG kept the previous RAW's decoder, and what it had decoded, indefinitely. **Fix:**
+the scale is no longer a reuse condition — `RenderPipeline.applyScale` rewrites `scaleFactor` on the
+fresh and the reused path alike, back up to 1.0 included — and a memo miss drops the old entry, and a
+filter kept for a different file, before building. The developed-source memo itself was already
+replaced per image; the never-called `invalidateSourceCache()` is gone.
+`RenderEngineTests.testAPinchRescalesThePreviewFilterAndMatchesAFreshOne` (pixel parity with a
+fresh filter at every step, one build in all) and `testMovingToAStandardImageReleasesThePreviewRAWFilter`;
+both skip on CI, which has no DNG.
+
+### B29 — "Canceling after this image…" was followed by a progress line · Low · [fixed]
+
+The batch loop reported "Exporting N of M…" for the image in flight after a cancel, then stopped.
+The summary followed in the same main-actor turn, so the overwrite was never drawn — but the status
+stream said the batch was carrying on. Progress is no longer reported once a cancel is pending.
+`ExportCoordinatorTests.testAPendingCancelIsNotOverwrittenByProgress`.
 
 ---
 

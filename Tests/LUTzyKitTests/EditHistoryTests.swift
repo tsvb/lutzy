@@ -122,6 +122,27 @@ final class EditHistoryTests: TempDirectoryTestCase {
         XCTAssertFalse(viewModel.canUndo)
     }
 
+    /// **A slider drag that ends where it started leaves Redo available** (B26). The drag's first
+    /// tick used to clear Redo for good, though the drag itself was then dropped as no step at all.
+    func testADragThatEndsWhereItStartedKeepsRedo() async throws {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        try await open(try image("a.png"), in: viewModel)
+        viewModel.adjustmentBinding(for: .vibrance).wrappedValue = 0.3
+        viewModel.undo()
+        XCTAssertTrue(viewModel.canRedo)
+
+        viewModel.continuousEditChanged(true)
+        for ev in [0.2, 0.6, 0.2, 0] {
+            viewModel.adjustmentBinding(for: .exposure).wrappedValue = ev
+        }
+        XCTAssertFalse(viewModel.canRedo, "mid-drag the drag is a change, so Redo is unavailable")
+        viewModel.continuousEditChanged(false)
+
+        XCTAssertTrue(viewModel.canRedo, "the drag came to nothing, so Redo must come back")
+        viewModel.redo()
+        XCTAssertEqual(AdjustmentControl.vibrance.value(in: viewModel.document.adjustments), 0.3)
+    }
+
     /// A drag that passes back through its start and carries on is still one step, and the step
     /// before it survives; a drag that ends where it started leaves no step at all.
     func testADragThroughItsStartKeepsThePreviousStep() async throws {

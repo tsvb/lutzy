@@ -62,7 +62,7 @@ final class ExportCoordinator {
     /// without anything having to clear this.
     private(set) var lastExport: (message: String, location: URL)?
 
-    init(engine: any RenderEngining = RenderEngine.shared, defaults: UserDefaults = .standard) {
+    init(engine: any RenderEngining = RenderEngine.forExport(), defaults: UserDefaults = .standard) {
         self.engine = engine
         self.defaults = defaults
         // Launch default from Settings (⌘,). Read once: see `AppPreference`.
@@ -280,7 +280,11 @@ final class ExportCoordinator {
 
             let done = index + 1
             batchProgress = Double(done) / Double(total)
-            onStatus?("Exporting \(done) of \(total)…")
+            // Once a cancel is pending the status bar says so, and a progress line must not take
+            // its place: "Exporting 2 of 5…" reads as though the batch is carrying on.
+            if !isCancelingBatch {
+                onStatus?("Exporting \(done) of \(total)…")
+            }
         }
 
         let outcome = BatchOutcome(exported: exported, failed: failed, total: total, canceled: canceled)

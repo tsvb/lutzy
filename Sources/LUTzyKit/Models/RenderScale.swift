@@ -30,8 +30,8 @@ enum RenderScale: Sendable, Equatable {
     case fitting(longEdge: CGFloat)
 
     /// This scale with the part the develop stage cannot see removed — the visible rectangle of a
-    /// region. What the engine keys its developed-source memo and its RAW filter on, so a pan never
-    /// re-develops.
+    /// region. What the engine keys its developed-source memo on, so a pan never re-develops. (The
+    /// preview's kept RAW filter is not keyed on the scale at all: it is rescaled in place.)
     var developmentKey: RenderScale {
         switch self {
         case .preview, .full, .fitting:

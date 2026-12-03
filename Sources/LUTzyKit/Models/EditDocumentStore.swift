@@ -82,6 +82,9 @@ struct EditDocumentStore: Equatable {
     private var developByImage: [ImageKey: RAWDevelopSettings] = [:]
     private var undoStacks: [ImageKey: [EditChange]] = [:]
     private var redoStacks: [ImageKey: [EditChange]] = [:]
+    /// Redo history set aside by a step that is still open, until the step is closed: restored if
+    /// the step turns out to move nothing (`finishStep`), dropped otherwise. See `record`.
+    private var setAsideRedo: [ImageKey: [EditChange]] = [:]
 
     /// An image's develop settings: what was left on it, or `.neutral` — the decoder's own as-shot
     /// rendering — for an image not yet developed.
@@ -97,7 +100,15 @@ struct EditDocumentStore: Equatable {
     func canUndo(_ key: ImageKey) -> Bool { !(undoStacks[key] ?? []).isEmpty }
     func canRedo(_ key: ImageKey) -> Bool { !(redoStacks[key] ?? []).isEmpty }
 
-    /// Record a change made to `key`. A new change clears that image's redo history, as everywhere.
+    /// Record a change made to `key`. A new change clears that image's redo history, as everywhere
+    /// — but only a change that moves something, and only for good once its step is closed.
+    ///
+    /// **A step that ends up moving nothing gives Redo back.** A drag that wanders and comes back to
+    /// where it started is dropped by `finishStep`, and before this it had already cleared Redo on
+    /// its first tick: the user lost their redo history to an edit that, in the end, never happened.
+    /// So the redo history a new step clears is set aside rather than discarded, and `finishStep`
+    /// restores it if the step is dropped. A change that moves nothing and opens no step (a reset
+    /// of a control already at its default) never touches Redo at all.
     ///
     /// `extendingLast` folds it into the most recent step instead — a slider drag is many changes
     /// and one step. The folded step keeps its original `before`.
@@ -112,20 +123,31 @@ struct EditDocumentStore: Equatable {
         if extendingLast, var last = stack.popLast() {
             last.after = change.after
             stack.append(last)
+            // Normally already empty — the step being extended cleared it when it opened. Not when
+            // a drag's first change moved nothing and opened no step, so this tick folds into the
+            // step before it: that is still a change, and it must not leave a stale Redo behind.
+            redoStacks[key] = nil
         } else if !change.isEmpty {
             stack.append(change)
+            // A new step: set Redo aside until it is known whether this step survives.
+            setAsideRedo[key] = redoStacks[key]
+            redoStacks[key] = nil
+        } else {
+            return
         }
         if stack.count > Self.historyLimit { stack.removeFirst(stack.count - Self.historyLimit) }
         undoStacks[key] = stack.isEmpty ? nil : stack
-        redoStacks[key] = nil
     }
 
     /// Close `key`'s most recent step: a drag has ended, or the image is being left. One that
     /// came back to where it started is dropped, so it never costs a ⌘Z that changes nothing.
     mutating func finishStep(for key: ImageKey) {
+        let setAside = setAsideRedo.removeValue(forKey: key)
         guard let last = undoStacks[key]?.last, last.isEmpty else { return }
         undoStacks[key]?.removeLast()
         if undoStacks[key]?.isEmpty == true { undoStacks[key] = nil }
+        // The step never happened, so neither did clearing Redo.
+        if let setAside { redoStacks[key] = setAside }
     }
 
     /// Take back `key`'s most recent step from `current`; `nil` when there is nothing to undo.
