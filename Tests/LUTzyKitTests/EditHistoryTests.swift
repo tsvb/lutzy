@@ -37,6 +37,45 @@ final class EditHistoryTests: TempDirectoryTestCase {
         viewModel.updateDocument { $0.rawDevelop.neutralTemperature = kelvin }
     }
 
+    // MARK: - Close Image
+
+    /// **Close Image empties the window and keeps the image's edits for the session.** Everything
+    /// that describes the image goes; the look stays; the engine is told to let go; and reopening
+    /// the file brings back its develop and its undo history.
+    func testClosingTheImageEmptiesTheWindowAndKeepsItsEdits() async throws {
+        let fake = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: fake)
+        let a = try image("a.png")
+        try await open(a, in: viewModel)
+        setWhiteBalance(4200, in: viewModel)
+        viewModel.isInspectorPresented = true
+
+        viewModel.closeImage()
+        XCTAssertNil(viewModel.sourceImage)
+        XCTAssertNil(viewModel.previewNSImage)
+        XCTAssertEqual(viewModel.sourceName, "")
+        XCTAssertFalse(viewModel.canCloseImage)
+        XCTAssertFalse(viewModel.canUndo, "nothing is open, so there is nothing to undo")
+        XCTAssertFalse(viewModel.isInspectorPresented)
+        XCTAssertEqual(viewModel.statusMessage, AppViewModel.emptyStatus)
+        try await waitUntil("the engine to release the image") { await fake.releaseImageCount == 1 }
+
+        try await open(a, in: viewModel)
+        XCTAssertEqual(viewModel.document.rawDevelop.neutralTemperature, 4200,
+                       "reopening the image brings its develop back")
+        XCTAssertTrue(viewModel.canUndo, "and its undo history")
+    }
+
+    /// A decode still running when the image is closed must not open it afterwards.
+    func testClosingDuringADecodeOpensNothing() async throws {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        viewModel.openImage(url: try image("late.png"))
+        viewModel.closeImage()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(viewModel.sourceImage)
+        XCTAssertFalse(viewModel.isLoading)
+    }
+
     // MARK: - Develop belongs to the image
 
     /// **§8.4, settled.** White balance set on one image used to carry to the next, overriding its

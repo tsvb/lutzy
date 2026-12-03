@@ -23,6 +23,13 @@ final class KeyCommandMapTests: XCTestCase {
         }
     }
 
+    /// ⌫ takes the LUT off, once per press: a held key must not repeat it.
+    func testDeleteRemovesTheLUTOnce() {
+        XCTAssertEqual(action(.delete), .removeLUT)
+        XCTAssertNil(action(.delete, .repeat))
+        XCTAssertNil(action(.delete, .up))
+    }
+
     func testArrowsCycleLUTsAndImages() {
         XCTAssertEqual(action(.upArrow), .previousLUT)
         XCTAssertEqual(action(.downArrow), .nextLUT)

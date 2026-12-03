@@ -89,6 +89,8 @@ public struct LUTzyCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command])
                 .disabled(viewModel == nil)
 
+            ImageMenuItems(viewModel: viewModel)
+
             Divider()
 
             Button("Derive LUT from JPG…") { viewModel?.presentRecipeExtractor() }
@@ -109,6 +111,26 @@ public struct LUTzyCommands: Commands {
 // rather than inline in `LUTzyCommands.body` because a view's body is tracked on the properties it
 // reads, which is the guarantee these need; reading the same properties inside a `Commands` body
 // is not something to rely on.
+
+/// File ▸ Remove LUT and Close Image — the action bar's two ✕s, for the keyboard and the menu.
+///
+/// **Close Image has no shortcut on purpose.** ⇧⌘W is AppKit's Close Window once a window has tabs,
+/// and LUTzy's second window arrives as a tab. Remove LUT's key is ⌫ on the canvas
+/// (`KeyCommandMap`), not a menu equivalent: a plain ⌫ in the menu would take Delete away from
+/// every text field.
+private struct ImageMenuItems: View {
+    let viewModel: AppViewModel?
+
+    var body: some View {
+        Divider()
+
+        Button("Remove LUT") { viewModel?.removeLUT() }
+            .disabled(viewModel?.canRemoveLUT != true)
+
+        Button("Close Image") { viewModel?.closeImage() }
+            .disabled(viewModel?.canCloseImage != true)
+    }
+}
 
 /// Edit ▸ Undo / Redo, per image (Step 11).
 private struct UndoMenuItems: View {

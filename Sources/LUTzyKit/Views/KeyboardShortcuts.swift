@@ -30,13 +30,15 @@ enum KeyAction: Equatable, Sendable {
     case toggleSideBySide
     /// Z: fit ↔ 100%, centered. A double-click does the same on the spot clicked.
     case toggleZoom
+    /// ⌫: take the LUT off (the action bar's ✕).
+    case removeLUT
 }
 
 /// The table behind the main window's plain-key shortcuts.
 enum KeyCommandMap {
     /// The keys `ContentView` subscribes to. Both cases of `v` because a held Shift changes the key.
     static var keys: Set<KeyEquivalent> {
-        [.upArrow, .downArrow, .leftArrow, .rightArrow, .space, "v", "V", "z", "Z", "[", "]"]
+        [.upArrow, .downArrow, .leftArrow, .rightArrow, .space, "v", "V", "z", "Z", "[", "]", .delete]
     }
 
     /// Down and up for Space; repeat so a held arrow keeps stepping, as it did under AppKit.
@@ -85,7 +87,7 @@ enum KeyCommandMap {
             break
         case .repeat:
             // Stepping repeats; a toggle does not.
-            if ["v", "V", "z", "Z"].contains(character) { return nil }
+            if ["v", "V", "z", "Z", KeyEquivalent.delete.character].contains(character) { return nil }
         default:
             return nil
         }
@@ -97,6 +99,7 @@ enum KeyCommandMap {
         case KeyEquivalent.rightArrow.character, "]": return collectionActive ? .nextImage : nil
         case "v", "V": return .toggleSideBySide
         case "z", "Z": return .toggleZoom
+        case KeyEquivalent.delete.character: return .removeLUT
         default: return nil
         }
     }
@@ -113,6 +116,7 @@ extension AppViewModel {
         case .nextImage: selectNextImage()
         case .toggleSideBySide: toggleSideBySide()
         case .toggleZoom: toggleZoom()
+        case .removeLUT: removeLUT()
         }
     }
 }
