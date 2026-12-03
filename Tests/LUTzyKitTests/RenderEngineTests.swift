@@ -208,6 +208,17 @@ final class RenderEngineTests: TempDirectoryTestCase {
         XCTAssertFalse(heldAfter, "a RAW no longer on screen must not keep its decoder")
     }
 
+    /// Close Image's `releaseImage()` drops the memoized developed source.
+    func testReleasingTheImageDropsTheDevelopedSource() async throws {
+        let engine = RenderEngine()
+        _ = try await render(engine, EditDocument(), scale: .preview(maxSize: CGSize(width: 48, height: 48)))
+        let held = await engine.holdsDevelopedSource
+        XCTAssertTrue(held, "precondition: a preview render memoizes its source")
+        await engine.releaseImage()
+        let after = await engine.holdsDevelopedSource
+        XCTAssertFalse(after)
+    }
+
     // MARK: - Parity
 
     /// The whole point of Phase 2, asserted directly: the same document rendered for display and

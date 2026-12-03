@@ -17,7 +17,7 @@ A 3D LUT is a table with a color at every lattice point. The photo's colors are 
   JPEG, PNG, TIFF, BMP, HEIC.
 - **Import** — drop a file, a folder, several files, pictures straight from Photos, or a bitmap from any app. <kbd>⌘O</kbd> file · <kbd>⌘⇧I</kbd> Photos (max 50) · <kbd>⌘⌥I</kbd> source folder.
 - **LUTs** — `.cube` 3D (`LUT_3D_SIZE`, `DOMAIN_MIN` / `DOMAIN_MAX`) through `CIColorCubeWithColorSpace` on Metal. Sidebar scans recursively, groups by subfolder, searchable. Intensity 0–100%, in the Adjust inspector. <kbd>⌘⇧L</kbd> picks the folder.
-- **Preview** — <kbd>V</kbd> side-by-side / single. Hold <kbd>Space</kbd> in single view for the original. <kbd>↑</kbd> <kbd>↓</kbd> walk the library. <kbd>Z</kbd> or a double-click toggles fit ↔ 100%; pinch or <kbd>⌘=</kbd> <kbd>⌘-</kbd> zoom, and a drag or two-finger scroll pans; both side-by-side panels follow. A zoomed view renders only the visible region, at up to full resolution.
+- **Preview** — a floating bar along the bottom of the image shows the LUT (‹ › to step, ✕ to remove), holds Original or splits the view, zooms, and closes the image. <kbd>V</kbd> side-by-side / single. Hold <kbd>Space</kbd> in single view for the original. <kbd>↑</kbd> <kbd>↓</kbd> walk the library. <kbd>Z</kbd> or a double-click toggles fit ↔ 100%; pinch or <kbd>⌘=</kbd> <kbd>⌘-</kbd> zoom, and a drag or two-finger scroll pans; both side-by-side panels follow. A zoomed view renders only the visible region, at up to full resolution.
 - **Inspector** <kbd>⌘I</kbd>
   - **Info** — histogram of what's on screen (graded, or original while Space is down) plus EXIF / TIFF / GPS
   - **Develop** — the `CIRAWFilter` knobs this file's decoder actually supports
@@ -52,7 +52,8 @@ The RAW is developed with the same default `CIRAWFilter` settings the rest of th
 
 | Key | Action |
 |:---|:---|
-| <kbd>↑</kbd> <kbd>↓</kbd> | previous / next LUT |
+| <kbd>↑</kbd> <kbd>↓</kbd> | previous / next LUT; ↑ from the first LUT goes to None |
+| <kbd>⌫</kbd> | remove the LUT |
 | <kbd>←</kbd> <kbd>→</kbd> or <kbd>[</kbd> <kbd>]</kbd> | previous / next image |
 | <kbd>Space</kbd> (hold) | original, in single view |
 | <kbd>V</kbd> | side-by-side / single |
@@ -60,6 +61,7 @@ The RAW is developed with the same default `CIRAWFilter` settings the rest of th
 | <kbd>⌘0</kbd> / <kbd>⌘1</kbd> | zoom to fit / actual size |
 | <kbd>⌘=</kbd> <kbd>⌘-</kbd>, pinch | zoom in / out; drag or two-finger scroll to pan while zoomed |
 | <kbd>⌘I</kbd> | inspector |
+| File ▸ Close Image | close the image (and an open source folder) |
 
 **Edit**
 
@@ -110,7 +112,7 @@ Deployment target and SDK are different things. The compiler rejects API newer t
 
 Everything of substance is in `Sources/LUTzyKit`. `Sources/LUTzy` is `@main` plus an AppDelegate that forces `.regular` activation, because a bare executable otherwise starts as a background process with no Dock icon. Only `ContentView` and `LUTzyCommands` are public, so the kit can be `@testable import`ed.
 
-The look is an `EditDocument` (develop + adjustments + LUT). Preview, histogram, and both export paths render that document through the same `RenderEngine` pipeline — one instance for the screen and a second for exports, so an export never queues in front of a preview frame. Preview vs export differs only by scale: the preview window's size in device pixels (bucketed, capped at 4096 px a side; `PreviewViewport`) vs full. `WorkingSpace` (sRGB) is used for both cube interpolation and encoding. Non-RAW files go through `ImageDecoder.orientedLoadOptions` because `CIImage(contentsOf:)` ignores EXIF orientation and `CIRAWFilter` doesn't.
+The look is an `EditDocument` (develop + adjustments + LUT). Preview, histogram, and both export paths render that document through the same `RenderEngine` pipeline — each window has one instance for the screen and a second for exports, so an export never queues in front of a preview frame and two windows never evict each other's decoded image. Preview vs export differs only by scale: the preview window's size in device pixels (bucketed, capped at 4096 px a side; `PreviewViewport`) vs full. `WorkingSpace` (sRGB) is used for both cube interpolation and encoding. Non-RAW files go through `ImageDecoder.orientedLoadOptions` because `CIImage(contentsOf:)` ignores EXIF orientation and `CIRAWFilter` doesn't.
 
 Swift 6 language mode on every target. No `@unchecked Sendable`, `nonisolated(unsafe)`, or `@preconcurrency`.
 

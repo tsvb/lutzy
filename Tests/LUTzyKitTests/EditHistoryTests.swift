@@ -66,6 +66,22 @@ final class EditHistoryTests: TempDirectoryTestCase {
         XCTAssertTrue(viewModel.canUndo, "and its undo history")
     }
 
+    /// A preview render in flight when the image is closed must not paint the closed window.
+    func testARenderLandingAfterCloseDrawsNothing() async throws {
+        let fake = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: fake)
+        try await open(try image("a.png"), in: viewModel)
+        await fake.gatePreviews()
+        viewModel.updateDocument { $0.adjustments = [.vibrance(amount: 0.4)] }
+        try await waitUntil("a render to park") { await fake.parkedPreviewCount > 0 }
+
+        viewModel.closeImage()
+        await fake.releasePreviews()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(viewModel.previewNSImage, "a render for a closed image must be discarded")
+        XCTAssertNil(viewModel.originalPreviewNSImage)
+    }
+
     /// A decode still running when the image is closed must not open it afterwards.
     func testClosingDuringADecodeOpensNothing() async throws {
         let viewModel = AppViewModel(engine: FakeRenderEngine())

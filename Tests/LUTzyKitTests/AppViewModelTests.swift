@@ -70,6 +70,20 @@ final class AppViewModelTests: TempDirectoryTestCase {
         XCTAssertTrue(viewModel.canSelectNextLUT)
     }
 
+    /// A LUT whose file is gone is still in the document: the bar must name it as missing, and its
+    /// ✕ must still take it off — keyed on the reference, not on whether it resolves.
+    func testAMissingLUTIsNamedAndStillRemovable() throws {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        let url = try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "Gone.cube", in: tempDirectory)
+        viewModel.selectLUT(try CubeLUT(url: url))   // in no library and no registry
+
+        XCTAssertNil(viewModel.selectedLUT, "precondition: the reference does not resolve")
+        XCTAssertEqual(viewModel.lutBarTitle, "Missing LUT")
+        XCTAssertTrue(viewModel.canRemoveLUT)
+        viewModel.removeLUT()
+        XCTAssertNil(viewModel.document.lut.lutID)
+    }
+
     func testExportStatusReachesTheStatusBar() {
         let viewModel = AppViewModel()
         viewModel.export.onStatus?("Exported: photo.jpg")

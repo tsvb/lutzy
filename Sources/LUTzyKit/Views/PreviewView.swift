@@ -269,7 +269,7 @@ struct PreviewView: View {
         } description: {
             VStack(spacing: 4) {
                 Text("⌘O open  \u{2022}  ⌘⇧I import from Photos  \u{2022}  ⌘⌥I source folder")
-                Text("↑↓ cycle LUTs  \u{2022}  V side by side  \u{2022}  Space compare original  \u{2022}  Z zoom")
+                Text("↑↓ cycle LUTs  \u{2022}  ⌫ remove LUT  \u{2022}  V side by side  \u{2022}  Space compare original  \u{2022}  Z zoom")
             }
         } actions: {
             Button("Open…") { viewModel.openImageDialog() }
