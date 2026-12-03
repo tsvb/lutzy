@@ -110,11 +110,14 @@ actor FakeRenderEngine: RenderEngining {
         quality: CGFloat,
         space: WorkingSpace,
         metadata: ExportMetadata.Policy = .fromSource(removingLocation: false)
-    ) throws -> Data {
+    ) async throws -> Data {
         encodeRequests.append(Request(
             document: document, lutID: lut?.lutID, scale: scale, space: space, format: format,
             source: source, quality: quality, metadata: metadata
         ))
+        if encodeIsGated {
+            await withCheckedContinuation { parkedEncodes.append($0) }
+        }
         if shouldFailEncode { throw ImageError.exportFailed }
         return Data("fake-\(format.rawValue)".utf8)
     }
@@ -177,6 +180,28 @@ actor FakeRenderEngine: RenderEngining {
         previewIsGated = false
         let parked = parkedPreviews
         parkedPreviews = []
+        parked.forEach { $0.resume() }
+    }
+
+    // MARK: - Holding an export in flight
+
+    /// Whether an incoming `encode` should park until `releaseEncodes()`. Same shape as
+    /// `gatePreviews()`: recorded before parking, so a test that has seen the request count move
+    /// knows the continuation is already stored. Lets a test start a second export while the first
+    /// is genuinely mid-run, which an ungated fake finishes too fast to reach.
+    private var encodeIsGated = false
+    private var parkedEncodes: [CheckedContinuation<Void, Never>] = []
+
+    func gateEncodes() { encodeIsGated = true }
+
+    /// How many encodes are parked right now.
+    var parkedEncodeCount: Int { parkedEncodes.count }
+
+    /// Let every parked encode finish, and stop parking new ones.
+    func releaseEncodes() {
+        encodeIsGated = false
+        let parked = parkedEncodes
+        parkedEncodes = []
         parked.forEach { $0.resume() }
     }
 

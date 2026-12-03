@@ -148,6 +148,53 @@ final class ExportCoordinatorTests: TempDirectoryTestCase {
         XCTAssertEqual(coordinator.batchProgress, 0, "progress should reset when the run ends")
     }
 
+    /// One export at a time. A second Export All, or a ⌘S, asked for while a batch is mid-run is
+    /// refused and says so: it encodes nothing, and the running batch keeps its busy flag (and so
+    /// its Cancel button) and finishes every image.
+    func testASecondExportWhileABatchIsRunningIsRefused() async throws {
+        let fake = FakeRenderEngine()
+        await fake.gateEncodes()
+        let coordinator = ExportCoordinator(engine: fake)
+        coordinator.format = .png
+        var statuses: [String] = []
+        coordinator.onStatus = { statuses.append($0) }
+        coordinator.onError = { XCTFail("unexpected error: \($0)") }
+
+        let items = try makeSources(["a", "b"])
+        let folder = try destinationFolder()
+        let first = Task {
+            await coordinator.performBatchExport(items, document: EditDocument(), lut: nil, to: folder)
+        }
+        try await waitUntil { await fake.parkedEncodeCount == 1 }  // the first batch is mid-encode
+
+        // Both attempts run as tasks and the test waits for either the refusal or a second encode,
+        // so an unguarded coordinator fails here rather than parking its own encode behind the gate
+        // and hanging the suite.
+        let refusals = { statuses.filter { $0 == ExportCoordinator.busyMessage }.count }
+        let second = Task {
+            await coordinator.performBatchExport(items, document: EditDocument(), lut: nil, to: folder)
+        }
+        coordinator.performExport(source: try makeSource(), document: EditDocument(), lut: nil,
+                                  to: tempDirectory.appendingPathComponent("single.png"))
+        try await waitUntil {
+            if refusals() == 2 { return true }
+            return await fake.encodeRequests.count > 1
+        }
+
+        let encodes = await fake.encodeRequests.count
+        XCTAssertEqual(encodes, 1, "neither refused export may reach the engine")
+        XCTAssertEqual(refusals(), 2, "each refusal says so")
+        XCTAssertTrue(coordinator.isExporting, "the running batch must keep its busy flag")
+        XCTAssertTrue(coordinator.isBatchExporting, "and with it, its Cancel button")
+
+        await fake.releaseEncodes()
+        let secondOutcome = await second.value
+        XCTAssertEqual(secondOutcome, .init(exported: 0, failed: 0, total: 2, refused: true))
+        let outcome = await first.value
+        XCTAssertEqual(outcome, .init(exported: 2, failed: 0, total: 2))
+        XCTAssertFalse(coordinator.isExporting)
+    }
+
     func testBatchExportAppliesTheLUTToTheFilenames() async throws {
         let coordinator = ExportCoordinator()
         coordinator.format = .jpeg
@@ -279,10 +326,10 @@ final class ExportCoordinatorTests: TempDirectoryTestCase {
 
     private func waitUntil(
         timeout: TimeInterval = 5,
-        _ condition: () -> Bool
+        _ condition: @MainActor () async -> Bool
     ) async throws {
         let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
+        while await !condition() {
             if Date() > deadline { return XCTFail("condition not met within \(timeout)s") }
             try await Task.sleep(for: .milliseconds(10))
         }

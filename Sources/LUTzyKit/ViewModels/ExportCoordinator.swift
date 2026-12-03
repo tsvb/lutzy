@@ -96,6 +96,25 @@ final class ExportCoordinator {
         let total: Int
         /// Stopped by `cancelBatchExport()` before reaching the end.
         var cancelled = false
+        /// Never started: another export was already running. See `refuseIfBusy()`.
+        var refused = false
+    }
+
+    /// The status shown when an export is asked for while one is running.
+    static let busyMessage = "Already exporting — wait for it to finish"
+
+    /// Refuse a second export while one is running, and say so.
+    ///
+    /// Only the toolbar's Export All button was disabled during an export; ⌘S and ⌘⇧E were not.
+    /// Two overlapping runs shared `isCancellingBatch`, cleared each other's `isExporting` (hiding a
+    /// running batch's Cancel button), and could both pick the same `uniqueExportURL`, which is
+    /// checked before the encode's `await` and written after it. One export at a time closes all
+    /// three. The menu items themselves cannot be disabled yet: `LUTzyCommands` broadcasts
+    /// notifications and has no view model to read (`docs/CODE_REVIEW.md`, multi-window).
+    private func refuseIfBusy() -> Bool {
+        guard isExporting else { return false }
+        onStatus?(Self.busyMessage)
+        return true
     }
 
     // MARK: - Naming
@@ -127,6 +146,7 @@ final class ExportCoordinator {
         lut: CubeLUT?,
         suggestedBaseName: String
     ) {
+        guard !refuseIfBusy() else { return }
         let panel = NSSavePanel()
         panel.title = "Export"
         panel.nameFieldStringValue = suggestedBaseName + "." + format.fileExtension
@@ -148,6 +168,7 @@ final class ExportCoordinator {
         lut: CubeLUT?,
         to url: URL
     ) {
+        guard !refuseIfBusy() else { return }
         isExporting = true
         onStatus?("Exporting...")
         let options = self.options
@@ -178,6 +199,7 @@ final class ExportCoordinator {
             onStatus?("Import a set of images first (Export All works on the filmstrip)")
             return
         }
+        guard !refuseIfBusy() else { return }
 
         let panel = NSOpenPanel()
         panel.title = "Choose Export Folder"
@@ -209,6 +231,9 @@ final class ExportCoordinator {
         lut: CubeLUT?,
         to folder: URL
     ) async -> BatchOutcome {
+        if refuseIfBusy() {
+            return BatchOutcome(exported: 0, failed: 0, total: items.count, refused: true)
+        }
         isExporting = true
         isBatchExporting = true
         isCancellingBatch = false
@@ -282,7 +307,9 @@ final class ExportCoordinator {
     /// to the main thread would stutter the window for exactly as long as the disk takes. `Data` and
     /// `URL` are `Sendable`, so getting it off costs nothing.
     private static func write(_ data: Data, to url: URL) async throws {
-        try await Task.detached(priority: .userInitiated) { try data.write(to: url) }.value
+        // Atomic: written beside the destination and renamed into place, so a quit or a failure
+        // mid-write never leaves a truncated image under the export's name.
+        try await Task.detached(priority: .userInitiated) { try data.write(to: url, options: .atomic) }.value
     }
 
     /// How to reproduce a batch item, as an `ImageSource`.
