@@ -62,6 +62,11 @@ struct PreviewView: View {
         // Drag to pan, only while zoomed; a fitted image has nowhere to go.
         .gesture(panGesture, including: viewModel.isZoomed ? .all : .subviews)
         .simultaneousGesture(pinchGesture)
+        // Two-finger trackpad scroll (or the mouse wheel) pans too, while zoomed. Behind the
+        // content so it never takes a click; see `ScrollPanReader`.
+        .background {
+            ScrollPanReader { delta in viewModel.scrollPan(by: delta, panelPoints: panelSize) }
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
         // `initial: true` so the first layout reports in; after that, a resize, a move to a display
         // with a different scale, or a change of panel count each do.
