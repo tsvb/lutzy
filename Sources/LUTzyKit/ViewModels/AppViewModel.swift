@@ -30,6 +30,11 @@ final class AppViewModel {
     /// worked example and why that step is the right place to settle it.
     private(set) var document = EditDocument()
 
+    /// The view model of the LUTzy window most recently in front, for the one place with no window
+    /// of its own to ask: the Settings window's Choose… and Check Now buttons. The menu bar uses
+    /// `@FocusedValue` instead. Weak, so a closed window's view model is not kept alive by it.
+    static weak var lastActive: AppViewModel?
+
     /// How to reproduce the open image. Held instead of a decoded `CIImage` because a RAW has to be
     /// re-developed to honour `document.rawDevelop` (§4.2).
     private var imageSource: ImageSource?

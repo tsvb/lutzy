@@ -11,6 +11,7 @@ public struct ContentView: View {
     /// preview frame. See `RenderEngine.export`.
     @State private var viewModel = AppViewModel(engine: RenderEngine.shared, exportEngine: RenderEngine.export)
     @State private var photosSelection: [PhotosPickerItem] = []
+    @Environment(\.appearsActive) private var appearsActive
 
     /// The canvas is the window's resting focus. `.onKeyPress` (in `mainContent`) only fires while
     /// something in the split view has focus, and a preview canvas has nothing focusable of its
@@ -44,7 +45,12 @@ public struct ContentView: View {
             .sheet(isPresented: Bindable(viewModel.updates).isSheetPresented) {
                 UpdateSheet(coordinator: viewModel.updates)
             }
-            .modifier(MenuCommandReceivers(viewModel: viewModel))
+            // The menu bar acts on the front window's view model (`LUTzyCommands`).
+            .focusedSceneValue(\.appViewModel, viewModel)
+            // And the Settings window, which has no view model, on the last one in front.
+            .onChange(of: appearsActive, initial: true) { _, active in
+                if active { AppViewModel.lastActive = viewModel }
+            }
             .alert(
                 "Something went wrong",
                 isPresented: Binding(
@@ -284,5 +290,4 @@ public struct ContentView: View {
     }
 }
 
-// The File menu, its notification names, and `MenuCommandReceivers` live in
-// MenuCommands.swift.
+// The menu bar lives in MenuCommands.swift.

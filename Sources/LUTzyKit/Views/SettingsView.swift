@@ -64,9 +64,7 @@ struct SettingsView: View {
                             Text(name)
                                 .foregroundStyle(.secondary)
                         }
-                        Button("Choose…") {
-                            NotificationCenter.default.post(name: .chooseLUTFolder, object: nil)
-                        }
+                        Button("Choose…") { AppViewModel.lastActive?.chooseLUTFolder() }
                     }
                 }
                 LabeledContent("Collapsed folders") {
@@ -81,9 +79,7 @@ struct SettingsView: View {
                     HStack(spacing: 8) {
                         Text(AppVersion.current?.description ?? "development build")
                             .foregroundStyle(.secondary)
-                        Button("Check Now") {
-                            NotificationCenter.default.post(name: .checkForUpdates, object: nil)
-                        }
+                        Button("Check Now") { AppViewModel.lastActive?.updates.checkNow() }
                     }
                 }
             } header: {
