@@ -788,6 +788,7 @@ final class AppViewModel {
     func undo() {
         guard let key = currentImageKey else { return }
         continuousEdit = (false, false)
+        editStore.finishStep(for: key)
         if let reverted = editStore.undo(document, for: key) { show(reverted) }
     }
 
@@ -795,6 +796,7 @@ final class AppViewModel {
     func redo() {
         guard let key = currentImageKey else { return }
         continuousEdit = (false, false)
+        editStore.finishStep(for: key)
         if let reapplied = editStore.redo(document, for: key) { show(reapplied) }
     }
 
@@ -802,6 +804,8 @@ final class AppViewModel {
     /// step, so a drag across the whole range is undone in one ⌘Z, not one per tick.
     func continuousEditChanged(_ isEditing: Bool) {
         continuousEdit = (isEditing, false)
+        // A drag that came back to where it started leaves no step (`finishStep`).
+        if !isEditing, let key = currentImageKey { editStore.finishStep(for: key) }
     }
 
     /// Hand the develop settings over to `key` on a successful open.
@@ -815,6 +819,7 @@ final class AppViewModel {
     private func switchEdits(to key: ImageKey) {
         continuousEdit = (false, false)
         if let outgoing = currentImageKey {
+            editStore.finishStep(for: outgoing)
             editStore.setDevelop(document.rawDevelop, for: outgoing)
         }
         currentImageKey = key

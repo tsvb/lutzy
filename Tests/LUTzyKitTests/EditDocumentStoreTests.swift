@@ -100,7 +100,31 @@ final class EditDocumentStoreTests: XCTestCase {
         roundTrip.record(EditChange(before: document(), after: document(exposure: 0.5)), for: a)
         roundTrip.record(EditChange(before: document(exposure: 0.5), after: document()),
                          for: a, extendingLast: true)
-        XCTAssertFalse(roundTrip.canUndo(a), "a drag back to where it started is not a step")
+        roundTrip.finishStep(for: a)
+        XCTAssertFalse(roundTrip.canUndo(a), "a drag that ended where it started is not a step")
+    }
+
+    /// **A drag that passes back through its start, then carries on, is still one step — and the
+    /// step before it survives.** Dropping the folded step the moment it moved nothing made the
+    /// drag's next tick fold into the previous, unrelated step, so one ⌘Z took back both. A slider
+    /// clamped at a bound (Intensity at 100%) passes through its start easily.
+    func testADragThroughItsStartDoesNotSwallowThePreviousStep() {
+        var store = EditDocumentStore()
+        let previous = EditChange(before: document(), after: document(vibrance: 0.3))
+        store.record(previous, for: a)
+
+        store.record(EditChange(before: document(vibrance: 0.3), after: document(exposure: 0.8, vibrance: 0.3)),
+                     for: a)
+        store.record(EditChange(before: document(exposure: 0.8, vibrance: 0.3), after: document(vibrance: 0.3)),
+                     for: a, extendingLast: true)
+        store.record(EditChange(before: document(vibrance: 0.3), after: document(exposure: 0.5, vibrance: 0.3)),
+                     for: a, extendingLast: true)
+        store.finishStep(for: a)
+
+        XCTAssertEqual(store.undo(document(exposure: 0.5, vibrance: 0.3), for: a), document(vibrance: 0.3),
+                       "the drag is one step, and undoing it must leave the vibrance step alone")
+        XCTAssertEqual(store.undo(document(vibrance: 0.3), for: a), document())
+        XCTAssertFalse(store.canUndo(a))
     }
 
     func testANoOpChangeIsNotRecorded() {

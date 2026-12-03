@@ -100,13 +100,18 @@ struct EditDocumentStore: Equatable {
     /// Record a change made to `key`. A new change clears that image's redo history, as everywhere.
     ///
     /// `extendingLast` folds it into the most recent step instead — a slider drag is many changes
-    /// and one step. The folded step keeps its original `before`, and is dropped altogether if the
-    /// drag ended where it started.
+    /// and one step. The folded step keeps its original `before`.
+    ///
+    /// **A folded step is kept even while it moves nothing.** A drag can pass back through where
+    /// it started — a slider clamped at a bound does exactly that — and dropping the step there
+    /// would make the drag's next tick fold into the step *before* it, so one ⌘Z would take back
+    /// both. A drag that ends where it started is cleared by `finishStep(for:)` instead, once the
+    /// drag is over.
     mutating func record(_ change: EditChange, for key: ImageKey, extendingLast: Bool = false) {
         var stack = undoStacks[key] ?? []
         if extendingLast, var last = stack.popLast() {
             last.after = change.after
-            if !last.isEmpty { stack.append(last) }
+            stack.append(last)
         } else if !change.isEmpty {
             stack.append(change)
         }
@@ -115,8 +120,17 @@ struct EditDocumentStore: Equatable {
         redoStacks[key] = nil
     }
 
+    /// Close `key`'s most recent step: a drag has ended, or the image is being left. One that
+    /// came back to where it started is dropped, so it never costs a ⌘Z that changes nothing.
+    mutating func finishStep(for key: ImageKey) {
+        guard let last = undoStacks[key]?.last, last.isEmpty else { return }
+        undoStacks[key]?.removeLast()
+        if undoStacks[key]?.isEmpty == true { undoStacks[key] = nil }
+    }
+
     /// Take back `key`'s most recent step from `current`; `nil` when there is nothing to undo.
     mutating func undo(_ current: EditDocument, for key: ImageKey) -> EditDocument? {
+        finishStep(for: key)
         guard let change = undoStacks[key]?.popLast() else { return nil }
         if undoStacks[key]?.isEmpty == true { undoStacks[key] = nil }
         redoStacks[key, default: []].append(change)

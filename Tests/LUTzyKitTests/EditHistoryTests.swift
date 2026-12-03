@@ -122,6 +122,33 @@ final class EditHistoryTests: TempDirectoryTestCase {
         XCTAssertFalse(viewModel.canUndo)
     }
 
+    /// A drag that passes back through its start and carries on is still one step, and the step
+    /// before it survives; a drag that ends where it started leaves no step at all.
+    func testADragThroughItsStartKeepsThePreviousStep() async throws {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        try await open(try image("a.png"), in: viewModel)
+        viewModel.adjustmentBinding(for: .vibrance).wrappedValue = 0.3
+
+        viewModel.continuousEditChanged(true)
+        for ev in [0.8, 0, 0.5] { viewModel.adjustmentBinding(for: .exposure).wrappedValue = ev }
+        viewModel.continuousEditChanged(false)
+
+        viewModel.undo()
+        XCTAssertEqual(AdjustmentControl.exposure.value(in: viewModel.document.adjustments), 0)
+        XCTAssertEqual(AdjustmentControl.vibrance.value(in: viewModel.document.adjustments), 0.3,
+                       "one ⌘Z must take back the drag and nothing before it")
+
+        viewModel.undo()
+        XCTAssertFalse(viewModel.canUndo)
+
+        // A drag that ends where it started leaves nothing — Undo stays disabled rather than
+        // offering a step that changes nothing.
+        viewModel.continuousEditChanged(true)
+        for ev in [0.6, 0] { viewModel.adjustmentBinding(for: .exposure).wrappedValue = ev }
+        viewModel.continuousEditChanged(false)
+        XCTAssertFalse(viewModel.canUndo, "a drag back to its start is no step")
+    }
+
     /// Choosing a LUT and setting its intensity are steps too; they used to bypass the one
     /// mutation path that now records history.
     func testChoosingALUTAndItsIntensityAreUndoable() async throws {

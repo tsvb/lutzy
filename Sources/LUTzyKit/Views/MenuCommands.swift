@@ -63,12 +63,7 @@ public struct LUTzyCommands: Commands {
         // follows the image's history: which view has focus is not something the menu observes.
         // The fields are short numeric ones that commit on Return, each commit an undo step.
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { undo() }
-                .keyboardShortcut("z")
-                .disabled(viewModel?.canUndo != true)
-            Button("Redo") { redo() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(viewModel?.canRedo != true)
+            UndoMenuItems(viewModel: viewModel)
         }
 
         CommandGroup(replacing: .newItem) {
@@ -102,16 +97,30 @@ public struct LUTzyCommands: Commands {
 
             Divider()
 
-            // Disabled while an export runs, as the toolbar's Export All already was: one export
-            // at a time (B19). `ExportCoordinator` refuses a second one regardless.
-            Button("Export...") { viewModel?.exportDialog() }
-                .keyboardShortcut("s")
-                .disabled(viewModel == nil || viewModel?.isExporting == true)
-
-            Button("Export All...") { viewModel?.batchExportDialog() }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(viewModel == nil || viewModel?.isExporting == true)
+            ExportMenuItems(viewModel: viewModel)
         }
+    }
+}
+
+// MARK: - Items whose state follows the view model
+
+// The items below are enabled or not according to `@Observable` state that changes while the menu
+// is closed — whether there is anything to undo, whether an export is running. They are `View`s
+// rather than inline in `LUTzyCommands.body` because a view's body is tracked on the properties it
+// reads, which is the guarantee these need; reading the same properties inside a `Commands` body
+// is not something to rely on.
+
+/// Edit ▸ Undo / Redo, per image (Step 11).
+private struct UndoMenuItems: View {
+    let viewModel: AppViewModel?
+
+    var body: some View {
+        Button("Undo") { undo() }
+            .keyboardShortcut("z")
+            .disabled(viewModel?.canUndo != true)
+        Button("Redo") { redo() }
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(viewModel?.canRedo != true)
     }
 
     /// Whether a text field is being typed in, so ⌘Z belongs to its field editor.
@@ -131,5 +140,23 @@ public struct LUTzyCommands: Commands {
         } else {
             viewModel?.redo()
         }
+    }
+}
+
+/// File ▸ Export / Export All. Disabled while an export runs, as the toolbar's Export All already
+/// was: one export at a time (B19). `ExportCoordinator` refuses a second one regardless.
+private struct ExportMenuItems: View {
+    let viewModel: AppViewModel?
+
+    private var isUnavailable: Bool { viewModel == nil || viewModel?.isExporting == true }
+
+    var body: some View {
+        Button("Export...") { viewModel?.exportDialog() }
+            .keyboardShortcut("s")
+            .disabled(isUnavailable)
+
+        Button("Export All...") { viewModel?.batchExportDialog() }
+            .keyboardShortcut("e", modifiers: [.command, .shift])
+            .disabled(isUnavailable)
     }
 }
