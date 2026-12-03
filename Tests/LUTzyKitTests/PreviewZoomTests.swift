@@ -251,6 +251,18 @@ final class PreviewZoomTests: TempDirectoryTestCase {
         try await Task.sleep(for: .milliseconds(150))
     }
 
+    /// The action bar's readout: "Fit" when fitted, the magnification otherwise.
+    func testTheZoomReadoutSaysFitOrThePercentage() async throws {
+        let fake = FakeRenderEngine()
+        let viewModel = AppViewModel(engine: fake)
+        try await openAndMeasure(viewModel, fake)
+        XCTAssertEqual(viewModel.zoomBarTitle, "Fit")
+        viewModel.zoomToActualSize()
+        XCTAssertEqual(viewModel.zoomBarTitle, "100%")
+        viewModel.zoomToFit()
+        XCTAssertEqual(viewModel.zoomBarTitle, "Fit")
+    }
+
     /// 100% renders both panels as a region at full resolution, and publishes the rectangle each
     /// frame covers with it.
     func testActualSizeRendersBothPanelsAsTheVisibleRegion() async throws {

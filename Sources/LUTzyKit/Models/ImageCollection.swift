@@ -255,6 +255,19 @@ final class ImageCollection {
         sourceFolderURL = nil
     }
 
+    /// Close the folder for good: what `clear()` does, and also forget the persisted source folder
+    /// and let go of its security scope. For Close Image — the user has said they are done with the
+    /// folder, so neither the next launch nor a new window should reopen it.
+    ///
+    /// The bookmark is one app-wide preference, so this forgets it for every window. That is the
+    /// same reach `setSourceFolder` has when it records one.
+    func close() {
+        clear()
+        UserDefaults.standard.removeObject(forKey: Self.bookmarkKey)
+        scopedURL?.stopAccessingSecurityScopedResource()
+        scopedURL = nil
+    }
+
     // MARK: - Thumbnail generation
 
     /// Fill in each file-backed item's thumbnail, off the main actor.

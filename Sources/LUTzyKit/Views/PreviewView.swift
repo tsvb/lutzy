@@ -5,6 +5,9 @@ import SwiftUI
 struct PreviewView: View {
     let viewModel: AppViewModel
     @State private var isDropTargeted = false
+    /// Whether the pointer is over the preview. The action bar dims while it is not, so it sits
+    /// back from the image without ever disappearing.
+    @State private var isHovering = false
 
     /// The preview area in points, measured so the render can match it — see `PreviewViewport`.
     @State private var canvasSize: CGSize = .zero
@@ -62,6 +65,19 @@ struct PreviewView: View {
         // Drag to pan, only while zoomed; a fitted image has nowhere to go.
         .gesture(panGesture, including: viewModel.isZoomed ? .all : .subviews)
         .simultaneousGesture(pinchGesture)
+        // The action bar. After the tap, pan and pinch gestures, so they cover the image and not
+        // the bar — two quick clicks on + must not also toggle the zoom, and a drag that starts on
+        // a button must not pan — but before `.onDrop`, so a file dropped on the bar still opens.
+        .overlay(alignment: .bottom) {
+            if viewModel.sourceImage != nil {
+                PreviewActionBar(viewModel: viewModel)
+                    .opacity(isHovering ? 1 : 0.7)
+                    .animation(.easeInOut(duration: 0.2), value: isHovering)
+                    .padding(.bottom, 14)
+                    .padding(.horizontal, 12)
+            }
+        }
+        .onHover { isHovering = $0 }
         // Two-finger trackpad scroll (or the mouse wheel) pans too, while zoomed. Behind the
         // content so it never takes a click; see `ScrollPanReader`.
         .background {
@@ -253,7 +269,7 @@ struct PreviewView: View {
         } description: {
             VStack(spacing: 4) {
                 Text("⌘O open  \u{2022}  ⌘⇧I import from Photos  \u{2022}  ⌘⌥I source folder")
-                Text("↑↓ cycle LUTs  \u{2022}  V side by side  \u{2022}  Space compare original  \u{2022}  Z zoom")
+                Text("↑↓ cycle LUTs  \u{2022}  ⌫ remove LUT  \u{2022}  V side by side  \u{2022}  Space compare original  \u{2022}  Z zoom")
             }
         } actions: {
             Button("Open…") { viewModel.openImageDialog() }

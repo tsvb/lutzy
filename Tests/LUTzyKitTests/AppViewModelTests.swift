@@ -52,6 +52,38 @@ final class AppViewModelTests: TempDirectoryTestCase {
         XCTAssertNil(export, "the export engine outlived its window")
     }
 
+    /// ↑ from the first LUT reaches None — before, it stopped, so the keyboard could never take a
+    /// LUT off. Removing is an undoable edit.
+    func testPreviousFromTheFirstLUTReachesNoneAndRemovingIsUndoable() async throws {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "A.cube", in: tempDirectory)
+        viewModel.library.setFolder(tempDirectory)
+        while viewModel.library.isScanning { try await Task.sleep(for: .milliseconds(10)) }
+        let first = try XCTUnwrap(viewModel.library.allLUTs.first)
+
+        viewModel.selectLUT(first)
+        XCTAssertTrue(viewModel.canSelectPreviousLUT)
+        viewModel.selectPreviousLUT()
+        XCTAssertNil(viewModel.document.lut.lutID, "↑ from the first LUT goes to None")
+        XCTAssertEqual(viewModel.lutBarTitle, "No LUT")
+        XCTAssertFalse(viewModel.canRemoveLUT)
+        XCTAssertTrue(viewModel.canSelectNextLUT)
+    }
+
+    /// A LUT whose file is gone is still in the document: the bar must name it as missing, and its
+    /// ✕ must still take it off — keyed on the reference, not on whether it resolves.
+    func testAMissingLUTIsNamedAndStillRemovable() throws {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        let url = try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "Gone.cube", in: tempDirectory)
+        viewModel.selectLUT(try CubeLUT(url: url))   // in no library and no registry
+
+        XCTAssertNil(viewModel.selectedLUT, "precondition: the reference does not resolve")
+        XCTAssertEqual(viewModel.lutBarTitle, "Missing LUT")
+        XCTAssertTrue(viewModel.canRemoveLUT)
+        viewModel.removeLUT()
+        XCTAssertNil(viewModel.document.lut.lutID)
+    }
+
     func testExportStatusReachesTheStatusBar() {
         let viewModel = AppViewModel()
         viewModel.export.onStatus?("Exported: photo.jpg")

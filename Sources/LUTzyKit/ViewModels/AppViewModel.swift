@@ -266,7 +266,7 @@ final class AppViewModel {
     @ObservationIgnored private var histogramTask: Task<Void, Never>?
 
     var isLoading: Bool = false
-    var statusMessage: String = "Open an image to get started"
+    var statusMessage: String = AppViewModel.emptyStatus
 
     /// Non-nil when a hard failure should be surfaced as a dismissible alert.
     /// Bound to an `.alert` in ContentView; cleared when the user dismisses it.
@@ -736,6 +736,109 @@ final class AppViewModel {
         }
     }
 
+    // MARK: - Closing the image
+
+    /// Whether there is an image to close: one on screen, one loading, or a folder open.
+    var canCloseImage: Bool { sourceImage != nil || isLoading || collection.isActive }
+
+    /// Return the window to its empty "open an image" state. With a source folder open, the folder
+    /// closes too, and is forgotten — see `ImageCollection.close()`.
+    ///
+    /// **Everything in flight for the image is stopped first**, because each of these publishes
+    /// into the window when it lands and would otherwise repaint a closed one: the decode, the
+    /// Photos drop being redeemed, both render loops, the RAW probe, the EXIF read, the histogram,
+    /// and the folder scan whose first image `openFirstImageWhenScanned()` is waiting to open (the
+    /// collection's close cancels that one, and the waiter sees its scan superseded).
+    ///
+    /// **The image's edits are kept for the session**, as they are when another image replaces it:
+    /// its develop settings are filed and its open drag step closed before the key is let go, so
+    /// reopening it brings back both its develop and its undo history. The look — LUT, intensity,
+    /// adjustments — is the window's, not the image's, and stays.
+    func closeImage() {
+        loadTask?.cancel()
+        loadTask = nil
+        dropTask?.cancel()
+        dropTask = nil
+        cancelPreviewRenders()
+        capabilitiesTask?.cancel()
+        capabilitiesTask = nil
+        metadataTask?.cancel()
+        metadataTask = nil
+        histogramTask?.cancel()
+        histogramTask = nil
+
+        continuousEdit.recorded = false
+        if let outgoing = currentImageKey {
+            editStore.finishStep(for: outgoing)
+            editStore.setDevelop(document.rawDevelop, for: outgoing)
+        }
+        currentImageKey = nil
+        document.rawDevelop = .neutral
+
+        sourceImage = nil
+        sourceURL = nil
+        sourceName = ""
+        sourceSize = .zero
+        imageSource = nil
+        rawCapabilities = nil
+        metadata = ImageMetadata()
+        histogram = nil
+        previewNSImage = nil
+        originalPreviewNSImage = nil
+        previewImageRect = PreviewZoom.unitRect
+        originalPreviewImageRect = PreviewZoom.unitRect
+        isShowingOriginal = false
+        isLoading = false
+        zoom = .fit
+
+        collection.close()
+        isSourceBrowserPresented = false
+        // Its toggle is disabled with nothing open, so an inspector left up would be stranded
+        // showing the develop and adjust controls of an image that is gone.
+        isInspectorPresented = false
+        statusMessage = Self.emptyStatus
+
+        // Let the engine drop what it decoded for the image, rather than hold it until the next one.
+        Task { [engine] in await engine.releaseImage() }
+    }
+
+    /// The status line of a window with nothing open.
+    static let emptyStatus = "Open an image to get started"
+
+    // MARK: - The action bar
+
+    /// What the action bar calls the look's LUT: its name, "No LUT", or — for a reference whose
+    /// file has gone — "Missing LUT", so the ✕ beside it still has something to remove.
+    var lutBarTitle: String {
+        // Underscores read as spaces, as in the sidebar's rows; the name itself is untouched.
+        if let lut = selectedLUT { return lut.name.replacingOccurrences(of: "_", with: " ") }
+        return document.lut.lutID == nil ? "No LUT" : "Missing LUT"
+    }
+
+    /// The bar's ✕. Keyed on the reference, not on `selectedLUT`: a LUT whose file was deleted
+    /// resolves to nothing but is still in the document, and must still be removable.
+    var canRemoveLUT: Bool { document.lut.lutID != nil }
+
+    /// The bar's ‹ — the same reach as ↑, so it is live on any library LUT, the first included.
+    var canSelectPreviousLUT: Bool {
+        guard let current = selectedLUT else { return false }
+        return library.allLUTs.contains(current)
+    }
+
+    /// The bar's › — the same reach as ↓: from None to the first LUT, then on to the last.
+    var canSelectNextLUT: Bool {
+        guard let current = selectedLUT else { return !library.allLUTs.isEmpty }
+        guard let idx = library.allLUTs.firstIndex(of: current) else { return false }
+        return idx < library.allLUTs.count - 1
+    }
+
+    /// The bar's zoom readout: "Fit" when fitted, otherwise the magnification as a percentage of
+    /// actual size, as the View menu's Actual Size means it.
+    var zoomBarTitle: String {
+        guard isZoomed else { return "Fit" }
+        return "\(Int((displayedMagnification * 100).rounded()))%"
+    }
+
     // MARK: - LUT selection
 
     func selectLUT(_ lut: CubeLUT?) {
@@ -856,11 +959,19 @@ final class AppViewModel {
         return library.allLUTs.first(matching: id)
     }
 
+    /// ↑ and the bar's ‹. From the first LUT it goes on to **None**, the row above it in the
+    /// sidebar: before, ↑ stopped at the first LUT, so the keyboard could choose a LUT but never
+    /// take it off again.
     func selectPreviousLUT() {
         guard let current = selectedLUT,
-              let idx = library.allLUTs.firstIndex(of: current),
-              idx > 0 else { return }
-        selectLUT(library.allLUTs[idx - 1])
+              let idx = library.allLUTs.firstIndex(of: current) else { return }
+        selectLUT(idx > 0 ? library.allLUTs[idx - 1] : nil)
+    }
+
+    /// Take the LUT off — the bar's ✕, Image ▸ Remove LUT, and ⌫ on the canvas. An undoable edit
+    /// like any other: it goes through `selectLUT`, so through `updateDocument`.
+    func removeLUT() {
+        selectLUT(nil)
     }
 
     func selectNextLUT() {

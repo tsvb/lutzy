@@ -83,6 +83,11 @@ protocol RenderEngining: Sendable {
     /// the flags live on a non-`Sendable` type confined to the actor (§4.5). Returning a value is
     /// the only way the panel can be gated on what the decoder actually supports.
     func rawCapabilities(for source: ImageSource) async -> RAWCapabilities?
+
+    /// Drop what the engine is holding for the image on screen — its developed source and its
+    /// preview RAW filter — because the window has closed it. Nothing else needs this: the next
+    /// image replaces both anyway. On the protocol so Close Image's call is assertable.
+    func releaseImage() async
 }
 
 /// The one `CIContext`.
@@ -504,6 +509,16 @@ actor RenderEngine: RenderEngining {
         rawFilterEntry = RAWFilterEntry(source: source, filter: filter, applied: rawDevelop)
         return image
     }
+
+    func releaseImage() {
+        developedKey = nil
+        developedImage = nil
+        rawFilterEntry = nil
+    }
+
+    /// Whether a developed source is memoized. Internal for the test that pins Close Image releases
+    /// it.
+    var holdsDevelopedSource: Bool { developedImage != nil }
 
     /// Whether a preview `CIRAWFilter` is being kept. Internal for the test that pins it is let go
     /// once the image on screen is no longer that RAW.

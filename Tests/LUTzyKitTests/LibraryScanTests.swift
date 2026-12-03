@@ -347,4 +347,25 @@ final class LibraryScanTests: TempDirectoryTestCase {
         XCTAssertNil(collection.sourceFolderURL)
         XCTAssertNil(collection.selectedItem)
     }
+
+    // MARK: - Close Image
+
+    /// Closing the folder forgets it: the next launch, or a new window, must not reopen a folder the
+    /// user closed. The bookmark is a real app-wide default, so the test puts back what it found.
+    @MainActor
+    func testClosingTheCollectionForgetsTheSourceFolder() async throws {
+        let key = "imageSourceFolderBookmark"
+        let saved = UserDefaults.standard.data(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+
+        let collection = ImageCollection()
+        collection.setSourceFolder(tempDirectory)
+        XCTAssertNotNil(UserDefaults.standard.data(forKey: key), "precondition: the folder is remembered")
+
+        collection.close()
+        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+        XCTAssertFalse(collection.isActive)
+        XCTAssertNil(collection.sourceFolderURL)
+        XCTAssertFalse(ImageCollection().restoreSourceFolder(), "nothing is left to restore")
+    }
 }

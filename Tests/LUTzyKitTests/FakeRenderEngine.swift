@@ -149,6 +149,11 @@ actor FakeRenderEngine: RenderEngining {
 
     func invalidateLUTCache() { invalidateCount += 1 }
 
+    /// How many times the view model let go of the image (Close Image).
+    private(set) var releaseImageCount = 0
+
+    func releaseImage() { releaseImageCount += 1 }
+
     /// How many times the app asked for capabilities. The probe costs ~25 ms, so "once per image
     /// open" is a requirement, not a detail — a count is the only way to see it.
     private(set) var capabilityProbeCount = 0
