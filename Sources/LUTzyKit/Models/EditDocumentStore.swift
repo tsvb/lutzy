@@ -123,6 +123,10 @@ struct EditDocumentStore: Equatable {
         if extendingLast, var last = stack.popLast() {
             last.after = change.after
             stack.append(last)
+            // Normally already empty — the step being extended cleared it when it opened. Not when
+            // a drag's first change moved nothing and opened no step, so this tick folds into the
+            // step before it: that is still a change, and it must not leave a stale Redo behind.
+            redoStacks[key] = nil
         } else if !change.isEmpty {
             stack.append(change)
             // A new step: set Redo aside until it is known whether this step survives.

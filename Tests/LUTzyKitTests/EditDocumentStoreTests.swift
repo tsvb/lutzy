@@ -112,6 +112,23 @@ final class EditDocumentStoreTests: XCTestCase {
         XCTAssertTrue(store.canUndo(a))
     }
 
+    /// A fold is a change too. When a drag's first tick moves nothing it opens no step, and the
+    /// next tick folds into whatever step came before — which must still clear Redo, as the old
+    /// clear-on-every-record did.
+    func testAFoldIntoAnEarlierStepStillClearsRedo() throws {
+        var store = EditDocumentStore()
+        store.record(EditChange(before: document(), after: document(vibrance: 0.2)), for: a)
+        store.record(EditChange(before: document(vibrance: 0.2), after: document(exposure: 1, vibrance: 0.2)),
+                     for: a)
+        _ = store.undo(document(exposure: 1, vibrance: 0.2), for: a)
+        XCTAssertTrue(store.canRedo(a))
+
+        store.record(EditChange(before: document(vibrance: 0.2), after: document(vibrance: 0.2)), for: a)
+        store.record(EditChange(before: document(vibrance: 0.2), after: document(vibrance: 0.5)),
+                     for: a, extendingLast: true)
+        XCTAssertFalse(store.canRedo(a), "a folded change is still a change")
+    }
+
     /// A change that moves nothing leaves Redo alone — an option-click reset of a control already
     /// at its default, say.
     func testANoOpChangeLeavesRedoAlone() throws {

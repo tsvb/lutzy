@@ -421,7 +421,11 @@ window in front. No notifications remain. No test: the menu bar needs a UI sessi
 one-entry developed-source memo two windows on different images evicted from each other — slower,
 not wrong. `ContentView` now builds its view model with `AppViewModel.forWindow()`, which gives the
 window its own screen and export engines; they are released with it.
-`AppViewModelTests.testEachWindowGetsItsOwnEngines`.
+`AppViewModelTests.testEachWindowGetsItsOwnEngines`, `testAWindowsEnginesAreReleasedWithIt`.
+**One side effect, accepted:** a rescan used to flush the shared cube-filter caches for every
+window, so a `.cube` replaced in place reached all of them. Now each window flushes only its own
+engines on its own rescan; another window keeps rendering a cached filter until it rescans (⌘R),
+and its export engine, if it holds no filter for that LUT yet, reads the new file meanwhile.
 
 ### B26 — Step 11 review leftovers · Low · [partly fixed]
 
@@ -508,8 +512,8 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   type in Phase 2 Step 7, along with `renderPreview`, `export` and `histogram`, all of which the engine
   now owns.
 - `dismissRecipeExtractor` claimed the scratch `.cube` was "cleared … on app exit". Nothing cleared it.
-  **[partly fixed]** — a canceled derive no longer writes one (true only since B27 closed the window
-  after the extractor's last check); a completed one is still kept
+  **[partly fixed]** — a canceled derive leaves none (true only since B27: one canceled after the
+  extractor's last check writes its cube, then removes it); a completed one is still kept
   deliberately (so the sheet can be reopened) and left to the OS temp sweep. **Phase 2 Step 9 did not
   change this**, deliberately: it changed what *names* a derived LUT (a content hash, no longer the
   temp path) and left the file bookkeeping exactly as it was.

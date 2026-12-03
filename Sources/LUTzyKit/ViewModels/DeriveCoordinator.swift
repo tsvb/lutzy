@@ -73,7 +73,8 @@ final class DeriveCoordinator {
         )
     }
 
-    /// The running derive, for a test to await. `nil` when none is running.
+    /// The most recent derive's task, for a test to await. `nil` before the first derive and after
+    /// a cancel; a finished derive's handle stays until the next one replaces it.
     var runningTask: Task<Void, Never>? { task }
 
     init() {

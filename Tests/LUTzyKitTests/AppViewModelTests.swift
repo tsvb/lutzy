@@ -29,6 +29,29 @@ final class AppViewModelTests: TempDirectoryTestCase {
         XCTAssertFalse(screenA === exportA, "an export must not queue in front of the window's preview")
     }
 
+    /// **And they go when the window does.** Per-window engines make a leaked view model cost a
+    /// CIContext pair and whatever the memo holds, where a shared engine hid that, so the release is
+    /// checked rather than assumed: drop the view model and both engines must be freed.
+    func testAWindowsEnginesAreReleasedWithIt() async throws {
+        weak var screen: RenderEngine?
+        weak var export: RenderEngine?
+        do {
+            let viewModel = AppViewModel.forWindow()
+            screen = viewModel.engine as? RenderEngine
+            export = viewModel.exportEngine as? RenderEngine
+            XCTAssertNotNil(screen)
+            XCTAssertNotNil(export)
+        }
+        // Tasks the init started (the launch scans, the update check) may hold the view model
+        // briefly; give them a moment to finish rather than racing them.
+        let deadline = Date().addingTimeInterval(5)
+        while screen != nil || export != nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(screen, "the screen engine outlived its window")
+        XCTAssertNil(export, "the export engine outlived its window")
+    }
+
     func testExportStatusReachesTheStatusBar() {
         let viewModel = AppViewModel()
         viewModel.export.onStatus?("Exported: photo.jpg")
