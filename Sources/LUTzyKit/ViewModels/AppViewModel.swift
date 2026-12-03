@@ -714,7 +714,7 @@ final class AppViewModel {
         if let url = item.url {
             openImage(url: url)
         } else if let data = item.imageData {
-            openImage(data: data, name: item.displayName, key: .imported(item.id))
+            openImage(data: data, name: item.displayName, key: item.key)
         }
     }
 
@@ -1429,8 +1429,10 @@ final class AppViewModel {
         // across the actor boundary.
         // Each image with its own develop (Step 11): the look is shared, develop is not. The image on
         // screen reads its live settings; the store holds what was left on the others.
+        // Each item's key was resolved when it was built (off the main actor, for a folder scan),
+        // so this snapshot makes no file-system calls.
         let items = collection.items.map { item in
-            let key = item.url.map(ImageKey.init(fileURL:)) ?? .imported(item.id)
+            let key = item.key
             let develop = key == currentImageKey ? document.rawDevelop : editStore.develop(for: key)
             return ExportCoordinator.BatchItem(url: item.url, data: item.imageData, name: item.displayName,
                                                develop: develop)

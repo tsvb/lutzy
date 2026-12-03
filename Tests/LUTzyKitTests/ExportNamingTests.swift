@@ -2,53 +2,104 @@ import XCTest
 @testable import LUTzyKit
 
 /// Batch export writes every image into one folder, so two source files with
-/// the same basename in different subfolders collide. `uniqueExportURL` is what
-/// keeps the second one from silently overwriting the first.
+/// the same basename in different subfolders collide. `writeUniqueExport` is what
+/// keeps the second one from silently overwriting the first — and, since B26, what keeps a file
+/// that appears in the folder *while* an image is encoding from being overwritten too.
 final class ExportNamingTests: TempDirectoryTestCase {
 
-    func testReturnsPlainNameWhenNothingCollides() {
-        let url = uniqueExportURL(in: tempDirectory, base: "photo", ext: "jpg")
+    private func write(_ base: String, _ ext: String, _ text: String = "new",
+                       renamer: ((String, String) -> Int32)? = nil) throws -> URL {
+        if let renamer {
+            return try writeUniqueExport(Data(text.utf8), in: tempDirectory, base: base, ext: ext,
+                                         renameExclusively: renamer)
+        }
+        return try writeUniqueExport(Data(text.utf8), in: tempDirectory, base: base, ext: ext)
+    }
+
+    private func contents(_ name: String) throws -> String {
+        String(decoding: try Data(contentsOf: tempDirectory.appendingPathComponent(name)), as: UTF8.self)
+    }
+
+    /// Everything in the folder, hidden files included: a staging file left behind would show here.
+    private func folderListing() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: tempDirectory.path).sorted()
+    }
+
+    func testReturnsPlainNameWhenNothingCollides() throws {
+        let url = try write("photo", "jpg")
         XCTAssertEqual(url.lastPathComponent, "photo.jpg")
+        XCTAssertEqual(try contents("photo.jpg"), "new")
+        XCTAssertEqual(try folderListing(), ["photo.jpg"], "the staging file must be gone")
     }
 
     func testAppendsCounterOnCollision() throws {
-        try Data().write(to: tempDirectory.appendingPathComponent("photo.jpg"))
-        XCTAssertEqual(
-            uniqueExportURL(in: tempDirectory, base: "photo", ext: "jpg").lastPathComponent,
-            "photo 2.jpg"
-        )
-
-        try Data().write(to: tempDirectory.appendingPathComponent("photo 2.jpg"))
-        XCTAssertEqual(
-            uniqueExportURL(in: tempDirectory, base: "photo", ext: "jpg").lastPathComponent,
-            "photo 3.jpg"
-        )
+        try Data("old".utf8).write(to: tempDirectory.appendingPathComponent("photo.jpg"))
+        XCTAssertEqual(try write("photo", "jpg").lastPathComponent, "photo 2.jpg")
+        XCTAssertEqual(try write("photo", "jpg").lastPathComponent, "photo 3.jpg")
+        XCTAssertEqual(try contents("photo.jpg"), "old", "the existing file must be untouched")
     }
 
     func testCollisionsAreScopedToTheExtension() throws {
         try Data().write(to: tempDirectory.appendingPathComponent("photo.jpg"))
         XCTAssertEqual(
-            uniqueExportURL(in: tempDirectory, base: "photo", ext: "png").lastPathComponent,
+            try write("photo", "png").lastPathComponent,
             "photo.png",
             "a .jpg on disk should not push the .png export to a counter"
         )
     }
 
-    func testHandlesNamesWithSpacesAndDots() {
-        let url = uniqueExportURL(in: tempDirectory, base: "my photo v1.2", ext: "tif")
-        XCTAssertEqual(url.lastPathComponent, "my photo v1.2.tif")
+    func testHandlesNamesWithSpacesAndDots() throws {
+        XCTAssertEqual(try write("my photo v1.2", "tif").lastPathComponent, "my photo v1.2.tif")
     }
 
     /// The names batch export actually generates: source name + LUT suffix.
     func testMatchesTheBatchExportNamingScheme() throws {
         let base = "R0010966" + "_" + "Ricoh_GR2_Posi"
-        let first = uniqueExportURL(in: tempDirectory, base: base, ext: "jpg")
+        let first = try write(base, "jpg")
         XCTAssertEqual(first.lastPathComponent, "R0010966_Ricoh_GR2_Posi.jpg")
-
-        try Data().write(to: first)
-        let second = uniqueExportURL(in: tempDirectory, base: base, ext: "jpg")
+        let second = try write(base, "jpg")
         XCTAssertEqual(second.lastPathComponent, "R0010966_Ricoh_GR2_Posi 2.jpg")
         XCTAssertNotEqual(first, second, "two same-named sources must not overwrite each other")
+    }
+
+    /// The race itself, at the instant of the rename: the name was free when checked and is taken
+    /// by the time the file lands. The claim must refuse it and move on, never replace it.
+    func testANameTakenBetweenTheCheckAndTheRenameIsNotReplaced() throws {
+        let taken = tempDirectory.appendingPathComponent("photo.jpg")
+        let url = try write("photo", "jpg", renamer: { from, to in
+            if to == taken.path, !FileManager.default.fileExists(atPath: to) {
+                try? Data("theirs".utf8).write(to: taken)  // someone else lands first
+            }
+            return renameWithoutReplacing(from, to)
+        })
+        XCTAssertEqual(url.lastPathComponent, "photo 2.jpg")
+        XCTAssertEqual(try contents("photo.jpg"), "theirs")
+        XCTAssertEqual(try contents("photo 2.jpg"), "new")
+    }
+
+    /// A volume without exclusive rename takes the fallback: claim the name with `O_EXCL`, then
+    /// rename over the claim. Same names, same refusal to overwrite, nothing left behind.
+    ///
+    /// Here the name is taken at the last instant, after the existence check, so only the `O_EXCL`
+    /// claim stands between the export and the other file.
+    func testAVolumeWithoutExclusiveRenameStillNeverOverwrites() throws {
+        let taken = tempDirectory.appendingPathComponent("photo.jpg")
+        let unsupported: (String, String) -> Int32 = { _, to in
+            if to == taken.path, !FileManager.default.fileExists(atPath: to) {
+                try? Data("theirs".utf8).write(to: taken)
+            }
+            return ENOTSUP
+        }
+        XCTAssertEqual(try write("photo", "jpg", renamer: unsupported).lastPathComponent, "photo 2.jpg")
+        XCTAssertEqual(try contents("photo.jpg"), "theirs")
+        XCTAssertEqual(try contents("photo 2.jpg"), "new")
+        XCTAssertEqual(try folderListing(), ["photo 2.jpg", "photo.jpg"], "nothing staged is left behind")
+    }
+
+    /// A rename that fails for any other reason fails the export and leaves the folder as it was.
+    func testAFailedWriteLeavesNoStagingFile() throws {
+        XCTAssertThrowsError(try write("photo", "jpg", renamer: { _, _ in EACCES }))
+        XCTAssertEqual(try folderListing(), [])
     }
 
     // MARK: - Export format mapping

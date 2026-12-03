@@ -303,4 +303,36 @@ final class EditHistoryTests: TempDirectoryTestCase {
         cool.neutralTemperature = 9000
         XCTAssertEqual(viewModel.batchExportRequest.items.map(\.develop), [warm, cool, .neutral])
     }
+
+    /// An image in the source folder that is itself a symlink keeps its develop through Export All.
+    /// Each item's key is now resolved during the scan (B26), and it has to be the key
+    /// `openImage(url:)` makes, or the batch would look the develop up under a different name and
+    /// fall back to neutral. A key derived from the resolved folder plus the file's name, say, would
+    /// pass for every plain file and fail here.
+    func testASymlinkedImageKeepsItsDevelopThroughExportAll() async throws {
+        let elsewhere = tempDirectory.appendingPathComponent("elsewhere")
+        let source = tempDirectory.appendingPathComponent("source")
+        for folder in [elsewhere, source] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let real = try Fixtures.writeGradientPNG(width: 32, height: 24, named: "real.png", in: elsewhere)
+        try FileManager.default.createSymbolicLink(at: source.appendingPathComponent("linked.png"),
+                                                   withDestinationURL: real)
+        _ = try Fixtures.writeGradientPNG(width: 32, height: 24, named: "plain.png", in: source)
+
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        viewModel.collection.loadFromFolder(source)
+        await viewModel.collection.scanCompletion()
+        XCTAssertEqual(viewModel.collection.items.map(\.displayName), ["linked", "plain"])
+
+        viewModel.selectCollectionImage(at: 0)
+        try await waitUntil("linked.png") { viewModel.sourceName == "linked.png" }
+        setWhiteBalance(3200, in: viewModel)
+        viewModel.selectCollectionImage(at: 1)  // so the linked image's develop comes from the store
+        try await waitUntil("plain.png") { viewModel.sourceName == "plain.png" }
+
+        var warm = RAWDevelopSettings.neutral
+        warm.neutralTemperature = 3200
+        XCTAssertEqual(viewModel.batchExportRequest.items.map(\.develop), [warm, .neutral])
+    }
 }

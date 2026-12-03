@@ -316,6 +316,26 @@ final class LibraryScanTests: TempDirectoryTestCase {
         XCTAssertEqual(collection.selectedItem?.url?.lastPathComponent, "c.jpg")
     }
 
+    /// The rescan matches the image on screen by its resolved path — now worked out off the main
+    /// actor, alongside the scan (B26) — so a differently spelled URL for the same file still
+    /// finds its row. The scan's enumerator spells the temp folder `/private/var/…`; the file as
+    /// written, and as a one-off open would have it, is `/var/…`.
+    func testARescanFindsTheKeptImageHoweverItsPathIsSpelled() async throws {
+        let collection = ImageCollection()
+        try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "a.jpg", in: tempDirectory)
+        let c = try Fixtures.writeJPEG(width: 8, height: 8, orientation: 1, named: "c.jpg", in: tempDirectory)
+
+        collection.loadFromFolder(tempDirectory, keeping: c)
+        await collection.scanCompletion()
+
+        let scanned = try XCTUnwrap(collection.items.last?.url)
+        try XCTSkipIf(scanned == c, "this only tests something while the two spellings differ")
+        XCTAssertEqual(collection.selectedIndex, 1)
+        XCTAssertEqual(collection.items.map(\.key), collection.items.map { ImageKey(fileURL: $0.url!) },
+                       "each item carries the key openImage(url:) would make for it")
+        XCTAssertEqual(collection.items[1].key, ImageKey(fileURL: c))
+    }
+
     /// If the image on screen is gone, the rescan falls back to the first row — and the view model
     /// then opens it, since the canvas is showing a file the folder no longer has.
     func testARescanFallsBackToTheFirstImageWhenTheKeptOneIsGone() async throws {
