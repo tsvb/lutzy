@@ -64,7 +64,7 @@ final class PreviewSchedulingTests: TempDirectoryTestCase {
         viewModel.openImage(url: broken)
         try await waitUntil("the failed open to report") { viewModel.errorMessage != nil }
 
-        // The open cancelled the parked render, which will discard its frame on waking. Only a
+        // The open canceled the parked render, which will discard its frame on waking. Only a
         // render restarted after the failure can put the edit on screen.
         try await waitUntil("the edit to be rendered again") {
             await fake.previewRequests.filter { $0.document.adjustments == [.exposure(ev: 0.5)] }.count == 2
@@ -74,7 +74,7 @@ final class PreviewSchedulingTests: TempDirectoryTestCase {
     }
 
     /// An edit made while the next image decodes starts a render of the image being left. On
-    /// success that render is cancelled, so the new image is asked for at once rather than after a
+    /// success that render is canceled, so the new image is asked for at once rather than after a
     /// frame of the old one lands — a frame that would have been published as though it were
     /// current.
     func testANewImageDoesNotWaitForAFrameOfThePreviousOne() async throws {

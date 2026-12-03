@@ -142,7 +142,7 @@ enum Fixtures {
 
     /// A diagonal red→blue ramp as a `CGImage`.
     ///
-    /// The solid-colour `makeCGImage` above is fine for geometry and orientation, but useless for the
+    /// The solid-color `makeCGImage` above is fine for geometry and orientation, but useless for the
     /// render pipeline: a flat patch survives a tone curve almost unchanged, so a test built on one
     /// would pass against a stage that never ran.
     static func makeGradientCGImage(width: Int, height: Int) throws -> CGImage {

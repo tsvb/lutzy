@@ -4,7 +4,7 @@ import CoreImage
 
 /// File-backed LUTs no longer keep their tables (`CubeLUT.Storage`). Pinned here: that they really
 /// don't, that the table read later is the right one, and what happens when the file has changed
-/// under a LUT since the scan — the behaviour that trade bought.
+/// under a LUT since the scan — the behavior that trade bought.
 @MainActor
 final class LUTTableStorageTests: TempDirectoryTestCase {
 

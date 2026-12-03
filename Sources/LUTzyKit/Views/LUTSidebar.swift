@@ -161,7 +161,7 @@ struct LUTRow: View {
     }
 }
 
-/// Seven reference colours after a LUT, as one small strip. It is the sidebar's only ornament,
+/// Seven reference colors after a LUT, as one small strip. It is the sidebar's only ornament,
 /// and it is information: the gray ramp shows the tone curve, the four hues show where the look
 /// pushes skin, sky, foliage and red. See `CubeLUT.referencePatches`.
 struct SwatchStrip: View {

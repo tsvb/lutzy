@@ -5,7 +5,7 @@ import Foundation
 /// `AppViewModel` resolves `document.lut.lutID` against the library, which is a scan of a folder on
 /// disk. A freshly derived LUT is not on disk anywhere the library looks — it lives in memory until
 /// the user saves it — so without somewhere else to look, a document referencing one resolves to
-/// `nil` and the image renders ungraded. That was the shipping behaviour before Step 9.
+/// `nil` and the image renders ungraded. That was the shipping behavior before Step 9.
 ///
 /// This replaces the single `scratchLUT: CubeLUT?` slot that stood in for it. A single slot could
 /// only ever hold the *latest* derive, which is the wrong shape for two reasons: Step 11's per-image

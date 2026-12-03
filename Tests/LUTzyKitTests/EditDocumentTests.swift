@@ -77,7 +77,7 @@ final class EditDocumentTests: XCTestCase {
 
     /// Synthesized `Decodable` ignores property defaults, so every added field would break every
     /// older document. `decodeIfPresent` is what makes a v2 field optional for a v1 document — and
-    /// this test is the thing that fails if someone deletes the hand-written `init(from:)` in favour
+    /// this test is the thing that fails if someone deletes the hand-written `init(from:)` in favor
     /// of synthesis.
     func testAbsentFieldsFallBackToDefaults() throws {
         let data = Data("{}".utf8)

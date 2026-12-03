@@ -51,7 +51,7 @@ final class HistogramTests: TempDirectoryTestCase {
     func testTallyHonorsBytesPerRow() throws {
         let width = 2, height = 2, bytesPerRow = 16  // 8 bytes of pixels + 8 of padding
         var bytes = [UInt8](repeating: 0, count: height * bytesPerRow)
-        // Row 0: two mid-grey pixels. Row 1: two white pixels. Padding: 0x77, which is neither.
+        // Row 0: two mid-gray pixels. Row 1: two white pixels. Padding: 0x77, which is neither.
         for x in 0..<width {
             bytes[x * 4] = 128; bytes[x * 4 + 1] = 128; bytes[x * 4 + 2] = 128
             let row1 = bytesPerRow + x * 4

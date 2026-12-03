@@ -182,7 +182,7 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
 
     // MARK: - Sampling
 
-    /// The colours the sidebar shows through every LUT: a three-step gray ramp for the tone curve,
+    /// The colors the sidebar shows through every LUT: a three-step gray ramp for the tone curve,
     /// then the four hues a photograph is mostly made of. Working-space values in 0…1.
     static let referencePatches: [SIMD3<Float>] = [
         SIMD3(0.18, 0.18, 0.18),   // shadow
@@ -194,9 +194,9 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
         SIMD3(0.72, 0.18, 0.20),   // red
     ]
 
-    /// Look one colour up, trilinearly — the same interpolation `CIColorCube` does on the GPU,
+    /// Look one color up, trilinearly — the same interpolation `CIColorCube` does on the GPU,
     /// on the CPU, for a handful of samples. A file-backed LUT re-reads its file for this, so it is
-    /// for tests and one-off lookups, not loops; with no readable table the colour passes through.
+    /// for tests and one-off lookups, not loops; with no readable table the color passes through.
     func sample(_ color: SIMD3<Float>) -> SIMD3<Float> {
         guard let table = tableData else { return color }
         return table.withUnsafeBytes { raw in
@@ -246,7 +246,7 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
 
     /// Creates a CIColorCube filter configured with this LUT.
     ///
-    /// `space` is the **LUT interpolation space** — one half of the colour seam. It must stay in
+    /// `space` is the **LUT interpolation space** — one half of the color seam. It must stay in
     /// lockstep with the output encoding space; both default to `WorkingSpace.current` so they cannot
     /// drift apart. See `WorkingSpace`.
     ///
@@ -291,7 +291,7 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
     ///
     /// Exists so `RenderPipeline` can pass a filter from `LUTFilterCache` without a second copy of the
     /// dissolve logic. Two implementations of a crossfade would be two things to keep in step, and
-    /// §8.1 of the spec is explicit that the blend's behaviour is shipping behaviour — a divergence
+    /// §8.1 of the spec is explicit that the blend's behavior is shipping behavior — a divergence
     /// here would be a visible look change on one path only.
     func apply(to image: CIImage, intensity: Double, using cubeFilter: CIFilter?) -> CIImage? {
         let t = max(0, min(1, intensity))

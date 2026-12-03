@@ -112,7 +112,7 @@ mutate() {
   # `realworldtest/` was present and every filter above ran with zero skips.** A run reporting any
   # SKIPPED is a weaker run than that one, whatever its caught count says.
   # A label beginning with CONTROL marks a **deliberate equivalent mutant** — a change that provably
-  # cannot alter behaviour, carried so the harness proves it can still tell a survivor from a kill.
+  # cannot alter behavior, carried so the harness proves it can still tell a survivor from a kill.
   # It is expected to survive, so it must not count toward SURVIVED.
   #
   # It did, and the arithmetic was fatal: `mutate-step9.sh` carries one control and gated on
@@ -121,7 +121,7 @@ mutate() {
   # signal nobody can act on. Counted separately here so the exit code means something again.
   #
   # A control that gets CAUGHT is its own finding, and fails the run: it means a test now asserts
-  # something the mutation proves is unobservable — an implementation detail, not behaviour. The fix
+  # something the mutation proves is unobservable — an implementation detail, not behavior. The fix
   # then is to loosen the test, never to delete the control.
   local is_control=0
   [[ "$label" == CONTROL* ]] && is_control=1
@@ -285,10 +285,10 @@ mutate "AppViewModel: every edit moves the comparison baseline" "$VM" \
 mutate "AppViewModel: the document is never updated, only re-rendered" "$VM" \
   's/^        document = updated\n\n        if developChanged/        if developChanged/m' \
   "DevelopInspectorTests|PreviewCutoverTests"
-mutate "RenderEngine: a cancelled preview request is rendered anyway" "$RE" \
+mutate "RenderEngine: a canceled preview request is rendered anyway" "$RE" \
   's/        guard !Task\.isCancelled else \{ return nil \}\n        guard let image = buildImage/        guard let image = buildImage/' \
   "RenderEngineTests"
-mutate "RenderEngine: a cancelled histogram request is tallied anyway" "$RE" \
+mutate "RenderEngine: a canceled histogram request is tallied anyway" "$RE" \
   's/        guard !Task\.isCancelled else \{ return nil \}\n        guard maxDimension > 0/        guard maxDimension > 0/' \
   "RenderEngineTests"
 

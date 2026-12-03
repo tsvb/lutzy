@@ -52,7 +52,7 @@ full RAW demosaic there too. And because the task body contained no suspension p
 `Task.isCancelled` check could never interrupt a render already underway — cancellation only skipped
 renders that hadn't started, so a slider drag queued one full render per tick.
 
-The README claimed "Responsive by design… LUT application is cancellable." `PHASE2_SPEC.md` had
+The README claimed "Responsive by design… LUT application is cancelable." `PHASE2_SPEC.md` had
 independently flagged the same thing as "a confirmed responsiveness bug."
 
 **Fix:** rasterization moved off the main actor — as shipped then, into a `Task.detached`, while the
@@ -71,7 +71,7 @@ drag that never paused for 60 ms never rendered — the preview froze for the wh
 and `scheduleOriginalPreview` are now render loops: leading edge, latest wins, at most one render in
 flight, so the preview tracks the pointer as fast as the engine can draw. The funnel is unchanged.
 `RenderEngine.makeCGImage` and `histogram` also check for cancellation on entry now; before, a request
-cancelled while queued behind another still rendered in full, once per LUT on a held ↓.
+canceled while queued behind another still rendered in full, once per LUT on a held ↓.
 
 **Two follow-ups to the same responsiveness work** (11/2026). Export now runs on its own
 `RenderEngine` instance (`RenderEngine.export`), so a batch export no longer holds the actor every
@@ -100,7 +100,7 @@ than reading it synchronously. The sidebar shows a scanning state while the LUT 
 ### B4 — The reported "Sharpening" ratio was meaningless · Medium · [fixed]
 
 `jpgHFEnergy` accumulated over **every** random draw, edges included, as |jpg − blurred|².
-`rawHFEnergy` accumulated only over **accepted smooth samples**, as a horizontal neighbour difference².
+`rawHFEnergy` accumulated only over **accepted smooth samples**, as a horizontal neighbor difference².
 Two different operators over two different pixel sets of two different sizes — the quotient was not a
 ratio of anything.
 
@@ -108,7 +108,7 @@ On the `realworldtest` Leica pair it reported **0.542×**, i.e. that the in-came
 than the neutral RAW render. In-camera JPEGs are sharpened; the number was not merely imprecise, it
 pointed the wrong way.
 
-**Fix:** both energies now use the same operator (squared horizontal neighbour difference) at the same
+**Fix:** both energies now use the same operator (squared horizontal neighbor difference) at the same
 aligned pixel over the same draws — edges included, since that is where sharpening lives. Same pair now
 reports **1.165×**.
 
@@ -122,7 +122,7 @@ silently stretched, and produced a garbage cube behind a report card that looked
 `ExtractorError.geometryMismatch` naming both dimensions. Verified: a 4928×3288 RAW against a 533×800
 JPG is now rejected with a readable message instead of deriving.
 
-### B6 — Derive was uncancellable and allocated at full resolution · Medium · [fixed]
+### B6 — Derive was uncancelable and allocated at full resolution · Medium · [fixed]
 
 Three full-resolution RGBA8 buffers (raw + jpg + blurred) were held simultaneously, and no stage polled
 for cancellation, so closing the sheet left the work running.
@@ -200,7 +200,7 @@ look states are pinned as a table in `AdjustInspectorTests.testTheHistogramCapti
 
 ### B15 — A failed open during the RAW probe parked the Develop panel on "probing" forever · Low · [fixed]
 
-`AppViewModel.load` cancelled `capabilitiesTask` unconditionally, before it knew whether the new file
+`AppViewModel.load` canceled `capabilitiesTask` unconditionally, before it knew whether the new file
 decodes, while `refreshCapabilities()` — which clears `rawCapabilities` and starts a fresh probe — is
 reached only from the `.success` branch. The `.failure` branch and the `guard !Task.isCancelled` early
 return both skip it.
@@ -216,10 +216,10 @@ Narrow, but reachable and unbounded. Found by the opposition pass while checking
 
 **Fix — cancel at the refresh site, not the load site.** `load()` no longer cancels the probe;
 `refreshCapabilities()` already did, and it is the only place that knows a replacement is actually
-coming. On a successful open that runs in the same main-actor turn as the decode, so the behaviour is
+coming. On a successful open that runs in the same main-actor turn as the decode, so the behavior is
 unchanged; on a failed one the probe finishes and describes the image the user is still looking at.
 At most one probe's *answer* is ever published — the superseded task's `Task.isCancelled` guard
-discards it — but two probe tasks can be alive at once. Cancelling the handle cannot resume a task
+discards it — but two probe tasks can be alive at once. Canceling the handle cannot resume a task
 already suspended inside `rawCapabilities(for:)`, and the guard sits after that `await`. **This
 sentence originally read "at most one probe is ever in flight, because there is only one handle to
 hold it", which is false**, and it was written by the pass that fixed B15. One handle bounds how many
@@ -229,13 +229,13 @@ tasks you can still cancel, not how many are unfinished; `LoadCancellationTests`
 **Why no test caught it:** every `developPanelState` test built a fresh `AppViewModel` and opened
 exactly one image. Nothing opened a second image over an in-flight probe, so the whole class of
 stale-state-across-opens defects was uncovered. `LoadCancellationTests` opens two, and includes the
-converse — a *successful* open must still supersede the previous probe's answer, or "stop cancelling"
-would be satisfiable by never cancelling.
+converse — a *successful* open must still supersede the previous probe's answer, or "stop canceling"
+would be satisfiable by never canceling.
 
 **Adjacent, same function, also [fixed]:** `refreshMetadata(url:data:)` fired an *unstored,
-uncancelled* `Task.detached` that writes `self.metadata` on the main actor — no handle to cancel and no
+uncanceled* `Task.detached` that writes `self.metadata` on the main actor — no handle to cancel and no
 generation token, so image A's `ImageMetadata` could land after image B's had been published and leave
-the Info panel describing the wrong file. Same root shape as B11. Now stored, cancelled by the call it
+the Info panel describing the wrong file. Same root shape as B11. Now stored, canceled by the call it
 supersedes, and checked for cancellation before publishing.
 
 That one is pinned **as source text**, and the entry should not round it up: `ImageMetadata.read` is a
@@ -340,7 +340,7 @@ temp file because a sandboxed save panel grants the chosen file, not the folder 
 ### B19 — Two exports could run at once, and writes were not atomic · Medium · [fixed]
 
 Only the toolbar's Export All button was disabled while exporting; ⌘S and ⌘⇧E were not, and
-nothing in `ExportCoordinator` checked. Overlapping runs shared `isCancellingBatch`, cleared each
+nothing in `ExportCoordinator` checked. Overlapping runs shared `isCancelingBatch`, cleared each
 other's `isExporting` — hiding a running batch's Cancel button — and could both pick the same
 `uniqueExportURL`, which is checked before the encode's `await` and written after it. Separately,
 `write` used `data.write(to:)` without `.atomic`, so a quit mid-write left a truncated file under
@@ -371,7 +371,7 @@ a real security-scoped bookmark into `UserDefaults`.
 
 B15's shape, one level over. `load()` cancels both render loops before decoding, and only the
 `.success` branch started them again. An edit whose render was in flight when an unreadable file
-was opened never drew: the cancelled render discards its frame on waking, so the preview sat one edit
+was opened never drew: the canceled render discards its frame on waking, so the preview sat one edit
 behind `document` beside the image that never left. **Fix:** the `.failure` branch reschedules both
 loops — restart what describes the image still displayed, as B15 did for the probe.
 `PreviewSchedulingTests.testAFailedOpenStillDrawsTheEditItCutShort`.
@@ -500,7 +500,7 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   type in Phase 2 Step 7, along with `renderPreview`, `export` and `histogram`, all of which the engine
   now owns.
 - `dismissRecipeExtractor` claimed the scratch `.cube` was "cleared … on app exit". Nothing cleared it.
-  **[partly fixed]** — a cancelled derive no longer writes one; a completed one is still kept
+  **[partly fixed]** — a canceled derive no longer writes one; a completed one is still kept
   deliberately (so the sheet can be reopened) and left to the OS temp sweep. **Phase 2 Step 9 did not
   change this**, deliberately: it changed what *names* a derived LUT (a content hash, no longer the
   temp path) and left the file bookkeeping exactly as it was.
@@ -533,7 +533,7 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
 - Export quality is hardcoded at 0.95 with no UI, and no EXIF/ICC metadata survives an export. Note that
   metadata cannot be injected through `CIImageRepresentationOption` — it needs `CGImageDestination`.
   **[partly fixed]** (11/2026): quality and an optional long-edge size are in Settings
-  (`ExportOptions`), and Export All shows progress and can be cancelled. **Metadata is still open.**
+  (`ExportOptions`), and Export All shows progress and can be canceled. **Metadata is still open.**
   **[fixed]** (11/2026), **and the entry was wrong on both halves.** Core Image's encoders embed the
   working space's ICC profile, and they *do* write EXIF/TIFF/GPS — whatever is in the encoded
   `CIImage`'s `properties`, which the decode fills from the file. The first attempt at this fix
@@ -617,7 +617,7 @@ copy of the keymap.
   (⌘⌥I) and its refresh (⌘R), and Export All (⌘⇧E).
 - The project-structure tree omitted four files: `Models/Histogram.swift`, `Models/ImageMetadata.swift`,
   `Views/InfoInspectorView.swift`, `Views/SourceBrowserView.swift`.
-- "Responsive by design… LUT application is cancellable" described an intention, not the code (B2).
+- "Responsive by design… LUT application is cancelable" described an intention, not the code (B2).
 
 **Second wave, found by the second opposition pass · [fixed].** The README was last edited at
 `773121a` (Phase 2 Step 5) and went **71 commits** without one — Steps 6 through 10b, two inspectors
@@ -700,7 +700,7 @@ being wrong.
 
 - **It wrote a false invariant.** "At most one probe is ever in flight, because there is only one
   handle to hold it" (`AppViewModel`, and copied into B15 above). One handle bounds how many tasks you
-  can still *cancel*, not how many are unfinished: cancelling cannot resume a task already suspended
+  can still *cancel*, not how many are unfinished: canceling cannot resume a task already suspended
   inside `rawCapabilities(for:)`, and the guard sits after that `await`. `LoadCancellationTests`
   reaches two live probes by design. The safety argument was sound; the mechanism offered to justify
   it was not.

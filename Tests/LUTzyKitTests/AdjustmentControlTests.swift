@@ -252,7 +252,7 @@ extension AdjustmentControlTests {
 
     /// **The reason the range is 2000…11000 and not Develop's 2000…50000.** The reflection must land
     /// back inside the range at both ends, or the slider has a dead zone at one end and demands a
-    /// negative colour temperature at the other. Reflecting 2000…50000 about 6500 would ask
+    /// negative color temperature at the other. Reflecting 2000…50000 about 6500 would ask
     /// `CITemperatureAndTint` for −37000 K.
     func testTheTemperatureRangeIsClosedUnderTheReflection() {
         let range = AdjustmentControl.temperature.range

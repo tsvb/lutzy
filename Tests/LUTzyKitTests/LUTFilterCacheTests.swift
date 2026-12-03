@@ -5,7 +5,7 @@ import CoreImage
 /// The cache exists because handing Core Image a 65³ cube — ~4.4 MB — on every frame of a slider drag
 /// is waste. What has to be true for it to be safe:
 ///
-/// - the key includes the colour space, or the `WorkingSpace` seam is silently broken;
+/// - the key includes the color space, or the `WorkingSpace` seam is silently broken;
 /// - a reused `CIFilter` does not retroactively change images already built from it;
 /// - it does not grow without bound, because each entry is megabytes.
 final class LUTFilterCacheTests: XCTestCase {
@@ -24,10 +24,10 @@ final class LUTFilterCacheTests: XCTestCase {
         XCTAssertEqual(cache.count, 1, "and should not have built a second one")
     }
 
-    /// The cube is interpolated *in* the colour space, so the same LUT in two spaces is two different
+    /// The cube is interpolated *in* the color space, so the same LUT in two spaces is two different
     /// filters. Keying on the LUT alone would hand back an sRGB cube for a P3 render and quietly
     /// break the lockstep that `WorkingSpace` exists to guarantee.
-    func testTheColourSpaceIsPartOfTheKey() throws {
+    func testTheColorSpaceIsPartOfTheKey() throws {
         let cache = LUTFilterCache()
         let lut = TestImages.warmLUT()
 

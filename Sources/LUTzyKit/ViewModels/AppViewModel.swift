@@ -49,7 +49,7 @@ final class AppViewModel {
     static weak var lastActive: AppViewModel?
 
     /// How to reproduce the open image. Held instead of a decoded `CIImage` because a RAW has to be
-    /// re-developed to honour `document.rawDevelop` (§4.2).
+    /// re-developed to honor `document.rawDevelop` (§4.2).
     private var imageSource: ImageSource?
 
     /// What the open image's RAW decoder can do, and where its own defaults sit. `nil` for a
@@ -73,7 +73,7 @@ final class AppViewModel {
     /// statement about the file, and because `inspectorTab` is not reset on open it was shown again on
     /// every ←/→ step through a folder of RAWs.
     ///
-    /// Not on *every* open, though: a load that fails or is cancelled never reaches the clear. That is
+    /// Not on *every* open, though: a load that fails or is canceled never reaches the clear. That is
     /// harmless, because such a load never publishes a new source either — everything on screen still
     /// coherently describes the previous image, capabilities included.
     ///
@@ -132,7 +132,7 @@ final class AppViewModel {
 
     @ObservationIgnored private var capabilitiesTask: Task<Void, Never>?
 
-    /// Held so a superseded EXIF read can be cancelled before it publishes. See `refreshMetadata`.
+    /// Held so a superseded EXIF read can be canceled before it publishes. See `refreshMetadata`.
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
 
     /// LUTs a document can reference that no folder scan produces — a freshly derived LUT, and the
@@ -220,7 +220,7 @@ final class AppViewModel {
     var previewImageRect = PreviewZoom.unitRect
     var originalPreviewImageRect = PreviewZoom.unitRect
 
-    /// Fit-to-window, or a magnification and a centre. See `PreviewZoom`.
+    /// Fit-to-window, or a magnification and a center. See `PreviewZoom`.
     ///
     /// Kept across image opens, like the look: comparing one detail across a burst means stepping
     /// through the folder at the same zoom and spot. Normalized coordinates make that well-defined
@@ -457,23 +457,23 @@ final class AppViewModel {
     private func load(name: String, url: URL?, data: Data?, key: ImageKey) {
         loadTask?.cancel()
         cancelPreviewRenders()
-        // **`capabilitiesTask` is deliberately NOT cancelled here** — see B15 in `docs/CODE_REVIEW.md`.
+        // **`capabilitiesTask` is deliberately NOT canceled here** — see B15 in `docs/CODE_REVIEW.md`.
         //
         // It used to be, and that was a stuck state: this line runs before the decode, so it fired
-        // even for a load that then failed or was cancelled, and only the `.success` branch calls
+        // even for a load that then failed or was canceled, and only the `.success` branch calls
         // `refreshCapabilities()`. Stepping onto an unreadable file inside the 25–170 ms probe window
         // killed the probe for the image that is *still on screen* and never restarted it, leaving
         // `rawCapabilities == nil` with `sourceIsRAW == true` — `developPanelState`'s `.probing` case,
         // spinning forever.
         //
-        // Cancelling belongs at the refresh site, not the load site, and `refreshCapabilities()`
+        // Canceling belongs at the refresh site, not the load site, and `refreshCapabilities()`
         // already does it. On a successful open that runs in the same main-actor turn as the decode,
-        // so the behaviour is unchanged; on a failed one the probe simply finishes and describes the
+        // so the behavior is unchanged; on a failed one the probe simply finishes and describes the
         // image the user is still looking at, which is correct.
         //
         // At most one probe's *answer* is ever published — the superseded task's `Task.isCancelled`
         // guard discards it — but **two probe tasks can be alive at once**, and this comment claimed
-        // otherwise until the second opposition pass. Cancelling the handle cannot resume a task
+        // otherwise until the second opposition pass. Canceling the handle cannot resume a task
         // already suspended inside `rawCapabilities(for:)`, and the guard sits after that `await`.
         // One handle bounds how many tasks you can still cancel, not how many are unfinished;
         // `LoadCancellationTests` reaches a `capabilityProbeCount` of 2 on purpose.
@@ -883,7 +883,7 @@ final class AppViewModel {
     ///
     /// Re-renders both panels when the box changes, through the same coalescing loops as an edit,
     /// so a live window resize costs as many renders as the engine can finish, not one per frame.
-    /// One panel's canvas in device pixels, exactly as last measured. Zoom maths needs the real
+    /// One panel's canvas in device pixels, exactly as last measured. Zoom math needs the real
     /// size — the bucketed `maxPreview` would put the viewport in the wrong place.
     private(set) var canvasPixels: CGSize = .zero
 
@@ -944,7 +944,7 @@ final class AppViewModel {
     func zoomOut() { changeZoom { $0.zoomOut(image: imagePixels, canvas: canvasPixels) } }
 
     /// Z and double-click: fit ↔ 100%. `canvasFraction` is where on the panel the click landed, 0…1
-    /// on each axis from the top-left; zooming in centres that spot.
+    /// on each axis from the top-left; zooming in centers that spot.
     func toggleZoom(atCanvasFraction canvasFraction: CGPoint? = nil) {
         let image = imagePixels
         let canvas = canvasPixels
@@ -1032,10 +1032,10 @@ final class AppViewModel {
     /// edits in one main-actor turn — a reset following two slider writes, a toggle following a
     /// slider — therefore renders once, with all of them applied, and never a partial state.
     ///
-    /// The previous version cancelled the in-flight task on every call. That dropped the result but
+    /// The previous version canceled the in-flight task on every call. That dropped the result but
     /// not the work — an actor hop is not a cancellation point — and so a held ↓ queued one full
     /// render per LUT. Only `cancelPreviewRenders()` cancels now, when a different image opens, and
-    /// `RenderEngine.makeCGImage` checks the flag on entry so a cancelled request skips the GPU.
+    /// `RenderEngine.makeCGImage` checks the flag on entry so a canceled request skips the GPU.
     private func schedulePreview() {
         previewGeneration &+= 1
 
@@ -1058,7 +1058,7 @@ final class AppViewModel {
     /// halve the frame rate of the thing the user is actually watching.
     private func runPreviewRenders() async {
         while let imageSource = self.imageSource {
-            // A loop cancelled before it ever ran — an edit then an open in one turn — must not issue
+            // A loop canceled before it ever ran — an edit then an open in one turn — must not issue
             // even one request: by now `imageSource` may already be the *next* image's.
             if Task.isCancelled { return }
             let generation = previewGeneration
@@ -1068,7 +1068,7 @@ final class AppViewModel {
                 source: imageSource, document: requested, lut: lut,
                 scale: renderScale, space: .current
             )
-            // Cancelled means a different image opened. `cancelPreviewRenders()` has already cleared
+            // Canceled means a different image opened. `cancelPreviewRenders()` has already cleared
             // `previewTask`, and a replacement loop may own it now, so touch nothing on the way out.
             guard !Task.isCancelled else { return }
 
@@ -1137,7 +1137,7 @@ final class AppViewModel {
     /// belongs to the image being left.
     ///
     /// Nil-ing the handles here, not in the loops, is what lets the replacement loops start at once —
-    /// the cancelled ones may still be parked on the engine, and on waking they return without
+    /// the canceled ones may still be parked on the engine, and on waking they return without
     /// touching any state.
     private func cancelPreviewRenders() {
         previewTask?.cancel()
@@ -1164,7 +1164,7 @@ final class AppViewModel {
     }
 
     /// Recompute the histogram for the currently displayed image. No-op unless the Info tab of an
-    /// open inspector is on screen. Cancellable, so dragging the intensity slider stays smooth.
+    /// open inspector is on screen. Cancelable, so dragging the intensity slider stays smooth.
     ///
     /// **Step 6 cut this over with export.** It used to tally `processedImage` — a full-resolution
     /// neutral decode with only the LUT on it — while the screen showed develop and adjustments as
@@ -1205,13 +1205,13 @@ final class AppViewModel {
     /// Read EXIF/TIFF/GPS metadata off the main actor and publish it.
     /// Read EXIF off the main actor and publish it.
     ///
-    /// **The task is stored and the previous one cancelled**, which it was not until B15. An unstored
+    /// **The task is stored and the previous one canceled**, which it was not until B15. An unstored
     /// `Task.detached` has no handle, so nothing could stop image A's read from landing after image
     /// B's had already been published — the Info panel then described the wrong file, with no way back
     /// short of reopening. `ImageMetadata.read` on a 30 MB DNG is slow enough to lose that race on a
     /// ←/→ held down, and B11 was the same shape one layer over.
     ///
-    /// Cancelled here rather than in `load()` for the reason given there: a load that fails must not
+    /// Canceled here rather than in `load()` for the reason given there: a load that fails must not
     /// cancel the read for the image still on screen.
     private func refreshMetadata(url: URL?, data: Data?) {
         metadataTask?.cancel()

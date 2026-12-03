@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// Where the preview is looking and how closely: fit-to-window, or a magnification and a centre.
+/// Where the preview is looking and how closely: fit-to-window, or a magnification and a center.
 ///
 /// **Units.** Magnification is device pixels per image pixel, so 1 is 100% — one pixel of the file
 /// on one pixel of the screen, which is what judging sharpening, noise reduction and moiré needs.
@@ -17,7 +17,7 @@ struct PreviewZoom: Equatable, Sendable {
     /// `nil` is fit-to-window. A value at or below the fit magnification also displays as fit.
     var magnification: CGFloat?
 
-    /// The image point at the centre of the canvas. Clamped on use, not on write, so a zoom that
+    /// The image point at the center of the canvas. Clamped on use, not on write, so a zoom that
     /// starts near an edge can still be panned back.
     var center = CGPoint(x: 0.5, y: 0.5)
 
@@ -72,7 +72,7 @@ struct PreviewZoom: Equatable, Sendable {
     /// The canvas, mapped into normalized image coordinates.
     ///
     /// **May extend past the unit square.** When the magnified image is narrower than the canvas on
-    /// an axis, the viewport is wider than the image on that axis and centred on it — the letterbox
+    /// an axis, the viewport is wider than the image on that axis and centered on it — the letterbox
     /// is part of the viewport. That is what lets the view place any rendered rectangle with one
     /// formula, fitted or zoomed.
     func viewport(image: CGSize, canvas: CGSize) -> CGRect {
@@ -115,7 +115,7 @@ struct PreviewZoom: Equatable, Sendable {
 
     // MARK: - Changing it
 
-    /// Pan by a drag of `delta` canvas units: the image follows the pointer, so the centre moves the
+    /// Pan by a drag of `delta` canvas units: the image follows the pointer, so the center moves the
     /// other way. Re-clamped immediately, so a drag past an edge does not bank travel that a drag
     /// back would first have to unwind.
     mutating func pan(by delta: CGSize, image: CGSize, canvas: CGSize) {
@@ -129,7 +129,7 @@ struct PreviewZoom: Equatable, Sendable {
         center = CGPoint(x: clamped.midX, y: clamped.midY)
     }
 
-    /// Set a magnification, falling back to fit at or below it. Keeps the centre.
+    /// Set a magnification, falling back to fit at or below it. Keeps the center.
     mutating func setMagnification(_ value: CGFloat, image: CGSize, canvas: CGSize) {
         let fit = Self.fitMagnification(image: image, canvas: canvas)
         guard value.isFinite, value > fit * 1.0001 else {
@@ -156,7 +156,7 @@ struct PreviewZoom: Equatable, Sendable {
         setMagnification(previous, image: image, canvas: canvas)
     }
 
-    /// Z and double-click: fit ↔ 100%. From fit, zoom to 100% centred on `point` (normalized image
+    /// Z and double-click: fit ↔ 100%. From fit, zoom to 100% centered on `point` (normalized image
     /// coordinates) when given; from any zoom, back to fit.
     mutating func toggleActualSize(at point: CGPoint? = nil, image: CGSize, canvas: CGSize) {
         if isZoomed(image: image, canvas: canvas) {

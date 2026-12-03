@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Tone and colour adjustments — the nodes that run *after* the develop stage and *before* the LUT
+/// Tone and color adjustments — the nodes that run *after* the develop stage and *before* the LUT
 /// — plus the LUT's own intensity, which used to live in the toolbar.
 ///
 /// **One state, where `DevelopInspectorView` has three.** That asymmetry is the honest one: Develop's

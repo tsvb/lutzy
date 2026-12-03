@@ -67,7 +67,7 @@ extension Sequence where Element == CubeLUT {
 
 /// The LUT half of an `EditDocument`: which LUT, and how much of it.
 struct LUTSettings: Codable, Sendable, Equatable {
-    /// `nil` means no LUT — the document passes colour through untouched.
+    /// `nil` means no LUT — the document passes color through untouched.
     var lutID: LUTID?
     /// 0…1. Values outside that range are clamped where the LUT is applied
     /// (`CubeLUT.apply(to:intensity:)`), so a corrupt document cannot produce a nonsense render.

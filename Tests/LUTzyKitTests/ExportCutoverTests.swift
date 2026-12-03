@@ -20,7 +20,7 @@ import CoreGraphics
 ///   preview and export being wrong *together*;
 /// - and both **export paths** are covered, because `ExportCoordinator.performBatchExport` used to
 ///   load and grade each file itself. Cutting only the obvious one over would have left Export All on
-///   the old behaviour with every parity test still green.
+///   the old behavior with every parity test still green.
 @MainActor
 final class ExportCutoverTests: TempDirectoryTestCase {
 
@@ -281,7 +281,7 @@ final class ExportCutoverTests: TempDirectoryTestCase {
         assertPixelsEqual(batchGraded, try bytes(ofFileAt: singleURL),
                           "Export All must write what a single export writes")
         assertPixelsDiffer(batchGraded, batchPlain,
-                           "Export All must honour the document, not just decode the file")
+                           "Export All must honor the document, not just decode the file")
     }
 
     // MARK: - The view model hands over the right request

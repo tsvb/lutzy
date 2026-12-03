@@ -164,7 +164,7 @@ enum RenderPipeline {
 
     /// Fold the ordered nodes over the image.
     ///
-    /// Nodes at their identity values are skipped. That is an optimization, not a behaviour change:
+    /// Nodes at their identity values are skipped. That is an optimization, not a behavior change:
     /// all five filters are bit-exact pass-throughs at the values `AdjustmentNode.isIdentity` names —
     /// measured, and pinned by `testSkippingIdentityNodesChangesNothing`.
     static func applyAdjustments(_ nodes: [AdjustmentNode], to image: CIImage) -> CIImage {
@@ -207,7 +207,7 @@ enum RenderPipeline {
             // closed: the Adjust panel's slider is reflected about D65 in
             // AdjustmentControl.sliderMapped(_:), so both Kelvin sliders in the inspector warm
             // rightward without touching this line. Changing *this* line instead changes stored
-            // pixel behaviour for every document — a different and much larger act than flipping a
+            // pixel behavior for every document — a different and much larger act than flipping a
             // slider's display mapping.
             f.neutral = CIVector(x: 6500, y: 0)
             f.targetNeutral = CIVector(x: temp, y: tint)

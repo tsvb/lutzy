@@ -4,10 +4,10 @@ import CoreGraphics
 import simd
 @testable import LUTzyKit
 
-/// Phase 2 Step 1: the colour seam itself.
+/// Phase 2 Step 1: the color seam itself.
 ///
 /// This suite was written against two code paths that "merely agreed" — `ImageProcessor.renderPreview`
-/// and `ImageProcessor.export`, one of which passed no colour space at all. Step 7 deleted both, and
+/// and `ImageProcessor.export`, one of which passed no color space at all. Step 7 deleted both, and
 /// with them the reason for most of what was here: there is one funnel now, and its parity is
 /// asserted where it lives. See the redirection block below.
 ///
@@ -27,7 +27,7 @@ final class WorkingSpaceTests: TempDirectoryTestCase {
     func testEveryCaseResolvesToARealColorSpace() {
         // The accessor force-unwraps; this is what makes that safe.
         for space in WorkingSpace.allCases {
-            XCTAssertNotNil(space.cgColorSpace.name, "\(space) should resolve to a system colour space")
+            XCTAssertNotNil(space.cgColorSpace.name, "\(space) should resolve to a system color space")
         }
     }
 
@@ -83,7 +83,7 @@ final class WorkingSpaceTests: TempDirectoryTestCase {
         )
     }
 
-    // The histogram used to be a third `ImageProcessor` colour site and was pinned here. Step 6 moved
+    // The histogram used to be a third `ImageProcessor` color site and was pinned here. Step 6 moved
     // it onto `RenderEngine` along with export, so `testTheHistogramFollowsTheWorkingSpace` in
     // `HistogramTests` is where that property lives now — asserted against the shipping path rather
     // than against a `CIImage` the app no longer builds.

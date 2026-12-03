@@ -30,7 +30,7 @@ struct ImageSource: Sendable, Equatable {
         case data(Data)
     }
 
-    /// Which decode path the source needs. RAW goes through `CIRAWFilter` and honours
+    /// Which decode path the source needs. RAW goes through `CIRAWFilter` and honors
     /// `RAWDevelopSettings`; standard images do not.
     enum Kind: Sendable, Equatable {
         case raw
@@ -70,7 +70,7 @@ struct ImageSource: Sendable, Equatable {
         ImageDecoder.rawExtensions.contains(ext.lowercased()) ? .raw : .standard
     }
 
-    /// Classify a buffer by the type ImageIO reports for it. Anything undecodable or unrecognised is
+    /// Classify a buffer by the type ImageIO reports for it. Anything undecodable or unrecognized is
     /// treated as standard: the standard path fails with a plain "cannot load" message, whereas
     /// pushing a non-RAW through `CIRAWFilter` fails less legibly.
     static func kind(forData data: Data) -> Kind {

@@ -62,7 +62,7 @@ final class DeriveCoordinator {
         isSheetPresented = true
     }
 
-    /// Close the sheet. A derive still in flight is cancelled — it can run for
+    /// Close the sheet. A derive still in flight is canceled — it can run for
     /// tens of seconds and hold several hundred MB, so leaving it running after
     /// the user has walked away is never what they want.
     ///
@@ -79,7 +79,7 @@ final class DeriveCoordinator {
         isDeriving = false
         progress = 0
         stage = ""
-        onStatus?("Derive cancelled")
+        onStatus?("Derive canceled")
     }
 
     // MARK: - Deriving

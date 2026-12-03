@@ -1,10 +1,10 @@
-// Renders the LUTzy app icon: the RGB colour cube a `.cube` LUT indexes, viewed from its green
+// Renders the LUTzy app icon: the RGB color cube a `.cube` LUT indexes, viewed from its green
 // corner with black at the front, on the app's near-black canvas.
 //
 //   swift scripts/render-icon.swift <output-dir>
 //
 // Writes icon_<size>x<size>[@2x].png for every macOS slot, ready for an appiconset or `iconutil`.
-// Pure CoreGraphics so the face colours are exact bilinear interpolation, not an SVG gradient
+// Pure CoreGraphics so the face colors are exact bilinear interpolation, not an SVG gradient
 // approximation, and so the build needs nothing beyond the Apple toolchain.
 
 import AppKit
@@ -13,7 +13,7 @@ import Foundation
 
 struct V { var x: Double; var y: Double }
 
-/// A parallelogram face with a colour at each corner: origin, plus the two edge vectors u and v.
+/// A parallelogram face with a color at each corner: origin, plus the two edge vectors u and v.
 struct Face {
     var o: V, u: V, v: V
     var c00: (Double, Double, Double), c10: (Double, Double, Double)
@@ -56,7 +56,7 @@ let B = V(x: 512, y: 836)   // black, front bottom
 
 func vec(_ p: V, _ q: V) -> V { V(x: q.x - p.x, y: q.y - p.y) }
 
-// Corner colours are slightly softened from pure primaries so the faces read as a rendered object
+// Corner colors are slightly softened from pure primaries so the faces read as a rendered object
 // rather than a test pattern; the lattice is still unmistakably the RGB cube.
 let white = (0.98, 0.98, 0.97), black = (0.02, 0.02, 0.025)
 let red = (0.96, 0.20, 0.22), green = (0.20, 0.90, 0.40), blue = (0.20, 0.36, 0.98)

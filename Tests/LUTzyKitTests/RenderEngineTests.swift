@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 @testable import LUTzyKit
 
 /// Phase 2 Step 4. The engine is the only thing in the stack that owns a `CIContext`, so what is
-/// worth pinning is the boundary rather than the arithmetic — the pipeline's maths already has its
+/// worth pinning is the boundary rather than the arithmetic — the pipeline's math already has its
 /// own suite.
 ///
 /// The headline property is **preview/export parity**. Today `renderPreview` and `export` are two
@@ -39,14 +39,14 @@ final class RenderEngineTests: TempDirectoryTestCase {
 
     // MARK: - Cancellation
 
-    /// **A cancelled request skips the GPU.** An actor hop is not a cancellation point, so a caller
-    /// cancelled while queued behind another render still reaches the engine — and before this check
+    /// **A canceled request skips the GPU.** An actor hop is not a cancellation point, so a caller
+    /// canceled while queued behind another render still reaches the engine — and before this check
     /// it was rasterized in full and thrown away, once per LUT on a held ↓ and once per image on a
     /// held →. The task cancels itself before calling, so the outcome is decided, not raced.
     ///
     /// The control half matters as much: an engine that returned `nil` for everything would satisfy
     /// the first two assertions.
-    func testACancelledRequestSkipsTheRender() async throws {
+    func testACanceledRequestSkipsTheRender() async throws {
         let engine = RenderEngine()
         let source: ImageSource = self.source
 
@@ -57,7 +57,7 @@ final class RenderEngineTests: TempDirectoryTestCase {
             )
             return image == nil
         }.value
-        XCTAssertTrue(previewSkipped, "a cancelled preview request was rendered anyway")
+        XCTAssertTrue(previewSkipped, "a canceled preview request was rendered anyway")
 
         let histogramSkipped = await Task { () -> Bool in
             withUnsafeCurrentTask { $0?.cancel() }
@@ -67,15 +67,15 @@ final class RenderEngineTests: TempDirectoryTestCase {
             )
             return tally == nil
         }.value
-        XCTAssertTrue(histogramSkipped, "a cancelled histogram request was tallied anyway")
+        XCTAssertTrue(histogramSkipped, "a canceled histogram request was tallied anyway")
 
-        // Control: the same requests, uncancelled, still produce something.
+        // Control: the same requests, uncanceled, still produce something.
         _ = try await render(engine, EditDocument())
         let tally = await engine.histogram(
             source: source, document: EditDocument(), lut: nil, scale: .full, space: .current,
             maxDimension: 64
         )
-        XCTAssertNotNil(tally, "the uncancelled histogram must still tally")
+        XCTAssertNotNil(tally, "the uncanceled histogram must still tally")
     }
 
     // MARK: - The preview's RAW filter is reconfigured, not rebuilt
@@ -276,7 +276,7 @@ final class RenderEngineTests: TempDirectoryTestCase {
         }
     }
 
-    /// The output-encoding half of the colour seam has to reach the encoder — if it were dropped,
+    /// The output-encoding half of the color seam has to reach the encoder — if it were dropped,
     /// both files would carry the same profile.
     func testTheWorkingSpaceReachesTheEncoder() async throws {
         let engine = RenderEngine()

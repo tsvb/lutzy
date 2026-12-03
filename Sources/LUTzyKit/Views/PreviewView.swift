@@ -185,7 +185,7 @@ struct PreviewView: View {
                 )
             }
         }
-        // No margin while zoomed: the zoom maths assumes each panel is half the measured canvas.
+        // No margin while zoomed: the zoom math assumes each panel is half the measured canvas.
         .padding(viewModel.isZoomed ? 0 : 8)
         .overlay { if viewModel.isZoomed { zoomBadge } }
     }

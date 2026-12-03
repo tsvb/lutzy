@@ -9,7 +9,7 @@ import CoreGraphics
 /// Cutting the preview over changes *when* a RAW is demosaiced. Today the file is decoded once at
 /// full resolution and every subsequent LUT or intensity change reuses that decoded image. After the
 /// cutover each preview render re-develops the RAW from bytes at preview scale, because
-/// `CIRAWFilter` has to be rebuilt to honour `rawDevelop` (§4.2).
+/// `CIRAWFilter` has to be rebuilt to honor `rawDevelop` (§4.2).
 ///
 /// That trade is only worth making if a preview-scale develop is *cheaper* than a full-resolution
 /// grade — otherwise dragging the intensity slider gets slower, which is a regression a user would

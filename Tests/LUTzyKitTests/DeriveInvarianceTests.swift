@@ -14,7 +14,7 @@ import simd
 /// was missing is the end-to-end link: derive a real cube and check that applying it through the new
 /// pipeline lands where applying it the way derive fits it lands.
 ///
-/// **These tests skip in CI, and that is not a hedge — it is the arrangement.** A licence-clean DNG
+/// **These tests skip in CI, and that is not a hedge — it is the arrangement.** A license-clean DNG
 /// small enough to commit does not exist, `realworldtest/` is gitignored, and `Fixtures.localRAWURL`
 /// returns `nil` on a runner. Read the suite's green tick on CI as saying nothing whatsoever about
 /// derive; the coverage here is local-only. See `docs/PHASE2_SPEC.md` §8.9.
@@ -132,7 +132,7 @@ final class DeriveInvarianceTests: XCTestCase {
             CIImage(contentsOf: derived.jpg, options: ImageDecoder.orientedLoadOptions)
         )
 
-        // Compared small: the question is whether the colour mapping is right, and a 512 px pair
+        // Compared small: the question is whether the color mapping is right, and a 512 px pair
         // answers that for a fraction of the memory. Both sides are scaled the same way, so the
         // resampler contributes to neither side's error.
         let a = try Self.bytes(of: graded, longEdge: 512)
@@ -156,7 +156,7 @@ final class DeriveInvarianceTests: XCTestCase {
         XCTAssertGreaterThan(derived.report.sampleCount, 0)
     }
 
-    /// The **pipeline** side of derive's baseline: `RenderPipeline` must honour a document's develop
+    /// The **pipeline** side of derive's baseline: `RenderPipeline` must honor a document's develop
     /// settings, so that the neutral render derive fits against is demonstrably not what a developed
     /// document produces.
     ///
@@ -205,7 +205,7 @@ final class DeriveInvarianceTests: XCTestCase {
         return try Pixels.bytes(of: scaled, space: .sRGB)
     }
 
-    /// Mean absolute error over the colour channels, ignoring alpha — a uniformly opaque alpha would
+    /// Mean absolute error over the color channels, ignoring alpha — a uniformly opaque alpha would
     /// otherwise dilute the number by a quarter and make the bound read tighter than it is.
     private static func meanAbsoluteError(_ a: [UInt8], _ b: [UInt8]) -> Double {
         var total = 0

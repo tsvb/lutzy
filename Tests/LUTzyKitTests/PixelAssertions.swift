@@ -43,7 +43,7 @@ enum Pixels {
         return buffer
     }
 
-    /// Rasterize a `CGImage` to raw RGBA8 **in its own colour space**, so the comparison itself
+    /// Rasterize a `CGImage` to raw RGBA8 **in its own color space**, so the comparison itself
     /// introduces no conversion.
     static func bytes(of image: CGImage) throws -> [UInt8] {
         let width = image.width
@@ -110,7 +110,7 @@ func assertPixelsDiffer(
 
 enum TestImages {
 
-    /// A diagonal red→blue ramp. Exercises the gamut rather than one flat colour, so a colour-space
+    /// A diagonal red→blue ramp. Exercises the gamut rather than one flat color, so a color-space
     /// or tone change actually shows up in the bytes.
     static func gradient(width: Int, height: Int) throws -> CIImage {
         let filter = try XCTUnwrap(CIFilter(name: "CILinearGradient"))

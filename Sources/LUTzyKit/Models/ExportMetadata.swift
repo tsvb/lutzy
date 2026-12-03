@@ -26,7 +26,7 @@ enum ExportMetadata {
     }
 
     /// The property dictionaries carried, and nothing else. Top-level keys — orientation, pixel size,
-    /// depth, colour model, profile name — all describe the source *file*; the encoder writes the
+    /// depth, color model, profile name — all describe the source *file*; the encoder writes the
     /// export's own.
     ///
     /// Computed, not a `static let`: `CFString` is not `Sendable`, so a stored global array of them

@@ -321,7 +321,7 @@ extension AdjustInspectorTests {
         XCTAssertTrue(viewModel.isComparisonAvailable)
     }
 
-    /// The old behaviour must survive: a LUT alone still offers comparison.
+    /// The old behavior must survive: a LUT alone still offers comparison.
     func testComparisonIsStillAvailableWithALUTAndNoAdjustments() async throws {
         let viewModel = AppViewModel(engine: FakeRenderEngine())
         try await openStandardImage(viewModel)
