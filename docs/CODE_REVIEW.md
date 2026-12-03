@@ -434,9 +434,14 @@ PR: a drag across an image switch, undo or redo became one step per tick; a Phot
 `sourceFolderURL` set, so ⌘R rescanned the folder over it; and a number field that kept focus after
 Return took ⌘Z away from the image. What remains, all Low:
 
-- **⌘Z in a text field needs image history.** The Undo item is enabled by `canUndo`; which view has
+- ~~**⌘Z in a text field needs image history.** The Undo item is enabled by `canUndo`; which view has
   focus is not something the menu can observe. With nothing to undo on the image, typing in the
-  search field cannot be undone either.
+  search field cannot be undone either.~~ **[fixed]** (12/2026): `TextUndoState` mirrors the focused
+  field editor's undo manager into an `@Observable` value, refreshed after every event, and Undo
+  and Redo are enabled for typing as well as for the image. `UndoTarget.resolve` decides both the
+  enabled state and the action — typing first, so a number field that keeps focus after Return
+  still gives ⌘Z to the image. `TextUndoTests`. That the refresh fires in the running app is a hand
+  check: AppKit's `NSApplication.didUpdateNotification` cannot be driven by a real event headless.
 - ~~**Option-click reset can leave an extra step.** The slider jumps to the clicked point inside its
   editing session, and the reset records a second step after it.~~ **[not a defect]** (12/2026):
   checked in the running app — an option-click on a slider off neutral is undone by one ⌘Z. The
