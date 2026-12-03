@@ -23,12 +23,24 @@ final class AppViewModel {
     /// Kept across image opens rather than reset, per §8.4 — auditioning one look across a folder is
     /// the common case, and that is what the app already did.
     ///
-    /// That reasoning covers the LUT and its intensity; it does not cover `rawDevelop`, whose fields
-    /// are per-file decoder defaults, not a portable look. Step 10a is the first thing that writes to
-    /// `rawDevelop`, and carrying it forward means a value set on one RAW silently overrides the next
-    /// RAW's own probed as-shot seed. Known, and deliberately deferred to Step 11 — see §8.4 for the
-    /// worked example and why that step is the right place to settle it.
+    /// That reasoning covers the LUT, its intensity and the adjustments; it does not cover
+    /// `rawDevelop`, whose fields are per-file decoder defaults, not a portable look. **Settled at
+    /// Step 11:** `rawDevelop` here is always the image on screen's own, swapped on every successful
+    /// open from `editStore` (`switchEdits(to:)`), so a value set on one RAW no longer overrides the
+    /// next RAW's as-shot seed.
     private(set) var document = EditDocument()
+
+    /// Per-image state: each image's RAW develop settings and its own undo history (Step 11).
+    private(set) var editStore = EditDocumentStore()
+
+    /// The image `document.rawDevelop` and the undo history currently belong to: set when an open
+    /// **succeeds**, never when a row is merely selected, so a failed open cannot file edits under
+    /// the wrong image. `nil` with nothing open, and then nothing is recorded.
+    private(set) var currentImageKey: ImageKey?
+
+    /// Whether a slider drag is in progress, and if so whether it has recorded its step yet. A drag
+    /// is many document changes and one undo step.
+    @ObservationIgnored private var continuousEdit: (active: Bool, recorded: Bool) = (false, false)
 
     /// The view model of the LUTzy window most recently in front, for the one place with no window
     /// of its own to ask: the Settings window's Choose… and Check Now buttons. The menu bar uses
@@ -435,13 +447,13 @@ final class AppViewModel {
     // MARK: - Image loading
 
     func openImage(url: URL) {
-        load(name: url.lastPathComponent, url: url, data: nil)
+        load(name: url.lastPathComponent, url: url, data: nil, key: ImageKey(fileURL: url))
     }
 
     /// Decode an image **off the main actor**, then publish it and render the
     /// previews. RAW demosaicing is expensive enough (hundreds of ms) that
     /// doing it inline would freeze the window on every ←/→ step.
-    private func load(name: String, url: URL?, data: Data?) {
+    private func load(name: String, url: URL?, data: Data?, key: ImageKey) {
         loadTask?.cancel()
         cancelPreviewRenders()
         // **`capabilitiesTask` is deliberately NOT cancelled here** — see B15 in `docs/CODE_REVIEW.md`.
@@ -505,6 +517,7 @@ final class AppViewModel {
                 // would then be published as though it were current. Cancel it before the source
                 // changes, so the loops scheduled below start on the new image at once.
                 self.cancelPreviewRenders()
+                self.switchEdits(to: key)
                 self.sourceImage = ci
                 self.sourceURL = url
                 self.sourceName = name
@@ -543,8 +556,10 @@ final class AppViewModel {
 
     // MARK: - Photo import
 
-    func openImage(data: Data, name: String) {
-        load(name: name, url: nil, data: data)
+    /// Open bytes with no file behind them. `key` is the collection item's id for a Photos import,
+    /// so its edits survive stepping away and back; a one-off drop gets a fresh one.
+    func openImage(data: Data, name: String, key: ImageKey = .imported(UUID())) {
+        load(name: name, url: nil, data: data, key: key)
     }
 
     func importFromPhotos() {
@@ -553,8 +568,8 @@ final class AppViewModel {
 
     func importPhotosData(_ items: [(name: String, data: Data)]) {
         collection.addFromData(items)
-        if let first = items.first {
-            openImage(data: first.data, name: first.name)
+        if let first = collection.items.first, let data = first.imageData {
+            openImage(data: data, name: first.displayName, key: .imported(first.id))
         }
     }
 
@@ -684,7 +699,7 @@ final class AppViewModel {
         if let url = item.url {
             openImage(url: url)
         } else if let data = item.imageData {
-            openImage(data: data, name: item.displayName)
+            openImage(data: data, name: item.displayName, key: .imported(item.id))
         }
     }
 
@@ -713,8 +728,7 @@ final class AppViewModel {
         // it rather than replacing the last one: a document made now must still resolve after the
         // user derives again.
         if let lut, lut.lutID.isDerived { derivedRegistry.register(lut) }
-        document.lut.lutID = lut?.lutID
-        applyLUT()
+        updateDocument { $0.lut.lutID = lut?.lutID }
     }
 
     /// Mutate the document and re-render.
@@ -735,16 +749,76 @@ final class AppViewModel {
     ///
     /// A develop change costs *two* renders — the comparison baseline keeps `rawDevelop` (§8.5), so
     /// it moves too — while an adjustment or LUT change moves only the graded side.
+    ///
+    /// **Every call is also an undo step** for the image on screen (Step 11), or part of one while a
+    /// slider drag is in progress — see `continuousEditChanged(_:)`.
     func updateDocument(_ transform: (inout EditDocument) -> Void) {
         var updated = document
         transform(&updated)
         guard updated != document else { return }
 
+        if let key = currentImageKey {
+            editStore.record(EditChange(before: document, after: updated), for: key,
+                             extendingLast: continuousEdit.active && continuousEdit.recorded)
+            if continuousEdit.active { continuousEdit.recorded = true }
+        }
+        show(updated)
+    }
+
+    /// Put `updated` on screen: the one place `document` changes for an edit, an undo or a redo.
+    /// A develop change costs a baseline render too; anything else moves only the graded side.
+    private func show(_ updated: EditDocument) {
         let developChanged = updated.rawDevelop != document.rawDevelop
         document = updated
 
         if developChanged { scheduleOriginalPreview() }
         schedulePreview()
+    }
+
+    // MARK: - Undo (Step 11)
+
+    /// Whether ⌘Z has anything to take back on the image on screen.
+    var canUndo: Bool { currentImageKey.map(editStore.canUndo) ?? false }
+
+    /// Whether ⇧⌘Z has anything to make again on the image on screen.
+    var canRedo: Bool { currentImageKey.map(editStore.canRedo) ?? false }
+
+    /// Take back the image on screen's most recent step. Per image: another image's history is
+    /// untouched, and only the fields this step moved are moved back (`EditChange.reverting`).
+    func undo() {
+        guard let key = currentImageKey else { return }
+        continuousEdit = (false, false)
+        if let reverted = editStore.undo(document, for: key) { show(reverted) }
+    }
+
+    /// Make the image on screen's most recently undone step again.
+    func redo() {
+        guard let key = currentImageKey else { return }
+        continuousEdit = (false, false)
+        if let reapplied = editStore.redo(document, for: key) { show(reapplied) }
+    }
+
+    /// A slider drag began (`true`) or ended (`false`). Every change in between folds into one undo
+    /// step, so a drag across the whole range is undone in one ⌘Z, not one per tick.
+    func continuousEditChanged(_ isEditing: Bool) {
+        continuousEdit = (isEditing, false)
+    }
+
+    /// Hand the develop settings over to `key` on a successful open.
+    ///
+    /// **This is §8.4's deferred decision, as made at Step 11:** the look — LUT, intensity and the
+    /// Adjust panel — is shared, so it carries from image to image as it always has, while RAW develop
+    /// belongs to the image. Before, setting 3200 K on one RAW and pressing → rendered the next RAW
+    /// at 3200 K too, ignoring its own as-shot white balance. Now the outgoing image keeps its
+    /// develop and the incoming one gets back what was left on it, or `.neutral` — its decoder's own
+    /// as-shot rendering — if it was never developed.
+    private func switchEdits(to key: ImageKey) {
+        continuousEdit = (false, false)
+        if let outgoing = currentImageKey {
+            editStore.setDevelop(document.rawDevelop, for: outgoing)
+        }
+        currentImageKey = key
+        document.rawDevelop = editStore.develop(for: key)
     }
 
     /// Resolve a document's LUT reference: the registry first, then the library. A miss returns
@@ -779,18 +853,12 @@ final class AppViewModel {
 
     // MARK: - LUT application
 
-    private func applyLUT() {
-        schedulePreview()
-    }
-
     /// Set the LUT strength (0...1) and re-render the preview. Safe to call on every slider tick:
     /// `schedulePreview()` coalesces ticks that land while a render is in flight, so a full-travel
     /// drag costs as many renders as the engine can finish in that time, not one per tick.
     func setLUTIntensity(_ value: Double) {
         let clamped = max(0, min(1, value))
-        guard clamped != document.lut.intensity else { return }
-        document.lut.intensity = clamped
-        schedulePreview()
+        updateDocument { $0.lut.intensity = clamped }
     }
 
     // MARK: - Preview
@@ -1226,8 +1294,13 @@ final class AppViewModel {
     var batchExportRequest: (items: [ExportCoordinator.BatchItem], document: EditDocument, lut: CubeLUT?) {
         // Snapshot only the Sendable bits — avoid carrying NSImage thumbnails
         // across the actor boundary.
-        let items = collection.items.map {
-            ExportCoordinator.BatchItem(url: $0.url, data: $0.imageData, name: $0.displayName)
+        // Each image with its own develop (Step 11): the look is shared, develop is not. The image on
+        // screen reads its live settings; the store holds what was left on the others.
+        let items = collection.items.map { item in
+            let key = item.url.map(ImageKey.init(fileURL:)) ?? .imported(item.id)
+            let develop = key == currentImageKey ? document.rawDevelop : editStore.develop(for: key)
+            return ExportCoordinator.BatchItem(url: item.url, data: item.imageData, name: item.displayName,
+                                               develop: develop)
         }
         return (items: items, document: document, lut: selectedLUT)
     }

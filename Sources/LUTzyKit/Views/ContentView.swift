@@ -281,11 +281,12 @@ public struct ContentView: View {
         } label: {
             Label("Export All...", systemImage: "square.and.arrow.up.on.square")
         }
-        // Not "the current LUT": `performBatchExport` hands every image the whole `EditDocument` —
-        // RAW develop and adjustments included. Saying LUT understated it in the direction that
-        // surprises people, because `rawDevelop` was seeded from one RAW's as-shot values.
-        .help("Apply the current look — LUT, develop and adjustments — to all imported images "
-              + "and export to a folder (⌘⇧E)")
+        // Not "the current LUT": every image gets the LUT and the adjustments. Since Step 11 each
+        // keeps its own RAW develop rather than taking the one on screen, so develop is named as
+        // each image's own — the old tooltip said the current develop went to all of them, which
+        // was true and was the problem.
+        .help("Apply the current LUT and adjustments to all imported images, each with its own "
+              + "RAW develop, and export to a folder (⌘⇧E)")
         .disabled(viewModel.isExporting)
     }
 }

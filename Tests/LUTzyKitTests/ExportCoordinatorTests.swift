@@ -195,6 +195,31 @@ final class ExportCoordinatorTests: TempDirectoryTestCase {
         XCTAssertFalse(coordinator.isExporting)
     }
 
+    /// Each item's own develop replaces the batch document's (Step 11); an item without one keeps
+    /// the document's. The look — here an adjustment — goes to every image either way.
+    func testBatchExportRendersEachItemWithItsOwnDevelop() async throws {
+        let fake = FakeRenderEngine()
+        let coordinator = ExportCoordinator(engine: fake)
+        coordinator.format = .png
+        coordinator.onStatus = { _ in }
+        var warm = RAWDevelopSettings.neutral
+        warm.neutralTemperature = 3200
+        var documentDevelop = RAWDevelopSettings.neutral
+        documentDevelop.exposure = 0.5
+        let document = EditDocument(rawDevelop: documentDevelop, adjustments: [.vibrance(amount: 0.3)])
+
+        let sources = try makeSources(["a", "b"])
+        let items = [
+            ExportCoordinator.BatchItem(url: sources[0].url, data: nil, name: "a", develop: warm),
+            ExportCoordinator.BatchItem(url: sources[1].url, data: nil, name: "b"),
+        ]
+        _ = await coordinator.performBatchExport(items, document: document, lut: nil, to: try destinationFolder())
+
+        let rendered = await fake.encodeRequests.map(\.document)
+        XCTAssertEqual(rendered.map(\.rawDevelop), [warm, documentDevelop])
+        XCTAssertEqual(rendered.map(\.adjustments), [[.vibrance(amount: 0.3)], [.vibrance(amount: 0.3)]])
+    }
+
     func testBatchExportAppliesTheLUTToTheFilenames() async throws {
         let coordinator = ExportCoordinator()
         coordinator.format = .jpeg

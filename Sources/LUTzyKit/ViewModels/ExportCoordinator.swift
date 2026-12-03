@@ -82,11 +82,16 @@ final class ExportCoordinator {
         let url: URL?
         let data: Data?
         let name: String
+        /// This image's own RAW develop, replacing the batch document's when set (Step 11: the look
+        /// is shared across images, develop is not). `AppViewModel` always sets it; `nil` keeps the
+        /// document's. Ignored for a non-RAW image.
+        let develop: RAWDevelopSettings?
 
-        init(url: URL?, data: Data?, name: String) {
+        init(url: URL?, data: Data?, name: String, develop: RAWDevelopSettings? = nil) {
             self.url = url
             self.data = data
             self.name = name
+            self.develop = develop
         }
     }
 
@@ -257,9 +262,11 @@ final class ExportCoordinator {
             if let source = Self.source(for: item) {
                 let base = Self.exportBaseName(source: item.name, lut: lut)
                 let dest = uniqueExportURL(in: folder, base: base, ext: fmt.fileExtension)
+                var itemDocument = document
+                if let develop = item.develop { itemDocument.rawDevelop = develop }
                 do {
                     let data = try await engine.encode(
-                        source: source, document: document, lut: lut, scale: options.scale,
+                        source: source, document: itemDocument, lut: lut, scale: options.scale,
                         format: fmt, quality: CGFloat(options.jpegQuality), space: .current,
                         metadata: options.metadataPolicy
                     )

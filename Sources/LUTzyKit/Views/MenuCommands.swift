@@ -57,6 +57,20 @@ public struct LUTzyCommands: Commands {
             Divider()
         }
 
+        // Edit ▸ Undo / Redo, per image (Step 11). Replaces the default pair, which went to the
+        // responder chain and found nothing. While a text field is being typed in, the field
+        // editor is sent the standard action instead — but only when the item is enabled, which
+        // follows the image's history: which view has focus is not something the menu observes.
+        // The fields are short numeric ones that commit on Return, each commit an undo step.
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") { undo() }
+                .keyboardShortcut("z")
+                .disabled(viewModel?.canUndo != true)
+            Button("Redo") { redo() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(viewModel?.canRedo != true)
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("Open Image...") { viewModel?.openImageDialog() }
                 .keyboardShortcut("o")
@@ -97,6 +111,25 @@ public struct LUTzyCommands: Commands {
             Button("Export All...") { viewModel?.batchExportDialog() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(viewModel == nil || viewModel?.isExporting == true)
+        }
+    }
+
+    /// Whether a text field is being typed in, so ⌘Z belongs to its field editor.
+    private var isEditingText: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
+
+    private func undo() {
+        if isEditingText {
+            NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+        } else {
+            viewModel?.undo()
+        }
+    }
+
+    private func redo() {
+        if isEditingText {
+            NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+        } else {
+            viewModel?.redo()
         }
     }
 }

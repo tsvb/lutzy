@@ -107,7 +107,8 @@ struct DevelopInspectorView: View {
                 value: viewModel.developBinding(for: control),
                 range: control.range,
                 neutral: viewModel.developNeutralValue(for: control),
-                onReset: { viewModel.resetDevelop(control) }
+                onReset: { viewModel.resetDevelop(control) },
+                onEditingChanged: viewModel.continuousEditChanged
             )
 
             if control == .whiteBalance {
@@ -116,7 +117,8 @@ struct DevelopInspectorView: View {
                     value: viewModel.developTintBinding(),
                     range: DevelopControl.tintRange,
                     neutral: viewModel.rawCapabilities?.asShotTint ?? 0,
-                    onReset: { viewModel.resetDevelop(.whiteBalance) }
+                    onReset: { viewModel.resetDevelop(.whiteBalance) },
+                    onEditingChanged: viewModel.continuousEditChanged
                 )
             }
         }

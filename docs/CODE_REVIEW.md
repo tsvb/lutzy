@@ -405,6 +405,19 @@ defect is that the canvas does not say the highlighted file could not be opened,
 decision. It does not block Step 11: a per-image store commits its key when an open *succeeds*,
 not when a row is selected.
 
+### B25 — The menu bar acted on every window at once · Medium · [fixed]
+
+Every menu item posted a notification that every window's `ContentView` received
+(`MenuCommandReceivers`). With two windows open — reachable through the tab bar's "+" or state
+restoration — ⌘S ran an export in both, ⌘O opened two panels, ⌘0 zoomed both. Step 11 made it
+untenable: ⌘Z has to undo in one window. **Fix:** `LUTzyCommands` reads the front window's view
+model through `@FocusedValue`, published by `ContentView` with `focusedSceneValue`, and each item is
+disabled when no LUTzy window is in front. Export and Export All are disabled during an export,
+which B19 could not do. The Settings window's two buttons act on `AppViewModel.lastActive`, the last
+window in front. No notifications remain. **Still open:** every window shares
+`RenderEngine.shared`, whose one-entry developed-source memo two windows on different images evict
+from each other — slower, not wrong. No test: the menu bar needs a UI session.
+
 ---
 
 ## 2. Stubbed, incomplete, and dead
@@ -520,6 +533,8 @@ this section that was a *defect* or a *stale claim* is marked fixed below.
   comparison is the load-bearing evidence for "non-destructive": `AppViewModel` re-renders two looks
   from one untouched `ImageSource` with no reload, which a baked pipeline could not serve.
   **Undo and per-image edits remain open**, deferred to Step 11's `EditDocumentStore`.
+  **[fixed]** (12/2026): Step 11 shipped — RAW develop per image, the look shared, ⌘Z per image,
+  session only. See `PHASE2_SPEC.md` §6.
 
 ---
 
