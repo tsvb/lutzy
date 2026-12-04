@@ -48,3 +48,8 @@ jobs:
 
       - name: Build (release)
         run: swift build -c release
+
+      # The sandboxed app target. Hand-written, so this is what notices it falling out of step with
+      # the package; signed ad hoc, which needs no certificate on the runner.
+      - name: Build app (Xcode target)
+        run: xcodebuild -project LUTzy.xcodeproj -scheme LUTzy -configuration Release -derivedDataPath build/xcode build

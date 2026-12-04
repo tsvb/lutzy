@@ -23,8 +23,11 @@ struct UpdateSheet: View {
                     Button("Skip This Version") { coordinator.skip(release) }
                     Spacer()
                     Button("Later") { coordinator.remindLater() }.keyboardShortcut(.cancelAction)
-                    if coordinator.canInstallInPlace && release.diskImageURL != nil {
-                        Button("Install and Relaunch") { coordinator.installAndRelaunch(release) }
+                    if coordinator.method == .replaceAndRelaunch && release.diskImageURL != nil {
+                        Button("Install and Relaunch") { coordinator.install(release) }
+                            .keyboardShortcut(.defaultAction)
+                    } else if coordinator.method == .downloadAndReveal && release.diskImageURL != nil {
+                        Button("Download") { coordinator.install(release) }
                             .keyboardShortcut(.defaultAction)
                     } else {
                         Button("Open Release Page") { coordinator.openReleasePage(release) }
@@ -39,6 +42,16 @@ struct UpdateSheet: View {
             case .installing(let release):
                 header("Installing \(release.title)…", detail: "LUTzy will relaunch in a moment.")
                 ProgressView().controlSize(.small)
+
+            case .downloaded(let release, let dmg):
+                header("\(release.title) is in your Downloads folder",
+                       detail: "Its disk image is open in Finder. Drag LUTzy onto Applications to replace "
+                           + "this copy, then quit LUTzy and open it again.")
+                buttons {
+                    Button("Show in Finder") { UpdateCoordinator.openInFinder(dmg) }
+                    Spacer()
+                    Button("Done") { coordinator.dismiss() }.keyboardShortcut(.defaultAction)
+                }
 
             case .failed(let message):
                 header("The update didn't go through", detail: message)

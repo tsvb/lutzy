@@ -24,21 +24,28 @@ final class UpdateCoordinator {
         case available(Release)
         case downloading(Release)
         case installing(Release)
+        /// The sandboxed path's end: the disk image is in Downloads, at this URL, and open.
+        case downloaded(Release, URL)
         case failed(String)
     }
 
     typealias Fetch = @Sendable () async throws -> Release
     typealias Install = @Sendable (Release) async throws -> URL
+    /// The sandboxed path's download: verify the disk image and put it in Downloads.
+    typealias Download = @Sendable (Release) async throws -> URL
 
     private(set) var phase: Phase?
     var isSheetPresented = false
 
-    /// Whether the sheet can offer "Install and Relaunch" or only the release page.
-    let canInstallInPlace: Bool
+    /// What the sheet's install button does: replace and relaunch, download and reveal (a
+    /// sandboxed build), or open the release page (an unsigned one).
+    let method: UpdateInstaller.Method
     let currentVersion: AppVersion?
 
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let install: Install
+    @ObservationIgnored private let downloadToDownloads: Download
+    @ObservationIgnored private let reveal: @MainActor (URL) -> Void
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -50,16 +57,27 @@ final class UpdateCoordinator {
 
     init(
         currentVersion: AppVersion? = AppVersion.current,
-        canInstallInPlace: Bool = UpdateInstaller.canInstallInPlace,
+        method: UpdateInstaller.Method = UpdateInstaller.currentMethod,
         defaults: UserDefaults = .standard,
         fetch: @escaping Fetch = { try await ReleaseFeed.fetchLatest() },
-        install: @escaping Install = { try await UpdateInstaller.install($0) }
+        install: @escaping Install = { try await UpdateInstaller.install($0) },
+        downloadToDownloads: @escaping Download = { try await UpdateInstaller.downloadToDownloads($0) },
+        reveal: @escaping @MainActor (URL) -> Void = UpdateCoordinator.openInFinder
     ) {
         self.currentVersion = currentVersion
-        self.canInstallInPlace = canInstallInPlace
+        self.method = method
         self.defaults = defaults
         self.fetch = fetch
         self.install = install
+        self.downloadToDownloads = downloadToDownloads
+        self.reveal = reveal
+    }
+
+    /// Open the downloaded disk image — Finder mounts it and shows the app beside Applications — and
+    /// select the file in Downloads, so it is easy to find again.
+    static func openInFinder(_ dmg: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([dmg])
+        NSWorkspace.shared.open(dmg)
     }
 
     // MARK: - Preferences
@@ -161,10 +179,41 @@ final class UpdateCoordinator {
         dismiss()
     }
 
+    /// The sheet's install button, whatever this build can do with it.
+    func install(_ release: Release) {
+        switch method {
+        case .replaceAndRelaunch: installAndRelaunch(release)
+        case .downloadAndReveal: downloadAndReveal(release)
+        case .releasePage: openReleasePage(release)
+        }
+    }
+
+    /// A sandboxed build's install: download and verify the disk image, put it in Downloads, and
+    /// open it for the user to drag across. Nothing in /Applications is touched — the sandbox could
+    /// not, which is why this path exists.
+    func downloadAndReveal(_ release: Release) {
+        guard method == .downloadAndReveal else { return }
+        Self.log.info("download started: \(release.version.description)")
+        phase = .downloading(release)
+        let download = self.downloadToDownloads
+        task = Task {
+            do {
+                let placed = try await download(release)
+                guard !Task.isCancelled else { return }
+                phase = .downloaded(release, placed)
+                reveal(placed)
+            } catch {
+                guard !Task.isCancelled else { return }
+                Self.log.error("download failed: \(error.localizedDescription)")
+                phase = .failed(error.localizedDescription)
+            }
+        }
+    }
+
     /// Download, verify, swap, relaunch. The sheet stays up and shows each stage; on failure the
     /// message replaces it and nothing has changed on disk.
     func installAndRelaunch(_ release: Release) {
-        guard canInstallInPlace else { return openReleasePage(release) }
+        guard method == .replaceAndRelaunch else { return openReleasePage(release) }
         Self.log.info("install started: \(release.version.description)")
         phase = .downloading(release)
         let install = self.install

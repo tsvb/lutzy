@@ -90,15 +90,17 @@ Letter keys go through SwiftUI's `.onKeyPress` on the split view; the preview ca
 ## Build
 
 ```bash
-swift run           # launch
-open Package.swift  # same binary, Xcode debugger
+swift run              # launch the bare executable: fastest to iterate on
+open LUTzy.xcodeproj   # the real app: sandboxed, with its icon and Info.plist
 swift test
 ```
 
-> [!IMPORTANT]
-> `swift run` and Run from Xcode both produce a SwiftPM executable, not a sandboxed `.app`. LUT folder and source folder do not persist across launches.
+`LUTzy.xcodeproj` builds `LUTzy.app` from the same sources: an app target holding the entry point, the asset catalog, `Credits.rtf` and `LUTzy.entitlements`, linked against the package's `LUTzyKit`. It is **sandboxed** — user-selected files, app-scoped bookmarks, Downloads, and outgoing network for update checks — and signs ad hoc by default; set a team in the target's Signing settings to sign it as yourself. From the command line: `xcodebuild -project LUTzy.xcodeproj -scheme LUTzy build`.
 
-There is no `.xcodeproj`. `Package.swift` excludes `Assets.xcassets` and `LUTzy.entitlements`, and a SwiftPM executable has no `Info.plist` or bundle identifier, so `swift run` uses neither the icon in the appiconset nor the entitlements file. The release script below applies the icon and an `Info.plist`. The entitlements (sandbox, user-selected files, app-scoped bookmarks) are real and still unused; wiring them up needs an Xcode app target this repo doesn't have.
+> [!IMPORTANT]
+> `swift run` (and opening `Package.swift` in Xcode) produces a bare SwiftPM executable: no bundle, no sandbox, no icon, and the LUT folder and source folder do not persist across launches. The release DMG is still built from it (see below); the Xcode target is what will ship sandboxed once releases move over.
+
+In a sandboxed build the updater cannot replace the app in /Applications, so **Download** verifies the release's disk image (its Developer ID signature and team), puts it in Downloads and opens it, for you to drag across.
 
 - **Run** — macOS 26
 - **Compile** — Xcode 27 / macOS 27 SDK
@@ -128,7 +130,7 @@ NOTARY_PROFILE="your-notarytool-profile" \
 scripts/release-dmg.sh 0.1.1
 ```
 
-Does what an Xcode archive would: universal release build, a hand-written `LUTzy.app` with an `Info.plist` and the icon, signed with Developer ID and the hardened runtime (no sandbox yet), notarized and stapled, then packed into a DMG that is notarized and stapled again. Output lands in `build/release/`. Needs `create-dmg` (`brew install create-dmg`) and a notarytool keychain profile.
+Does what an Xcode archive would: universal release build, a hand-written `LUTzy.app` with an `Info.plist` and the icon, signed with Developer ID and the hardened runtime (not sandboxed: releases still ship the SwiftPM build, not the Xcode target), notarized and stapled, then packed into a DMG that is notarized and stapled again. Output lands in `build/release/`. Needs `create-dmg` (`brew install create-dmg`) and a notarytool keychain profile.
 
 Publish the DMG as a GitHub release tagged `vX.Y.Z`, the same triple passed to the script. The in-app updater reads `releases/latest` and picks the first `.dmg` asset, so a release without one is offered as a page to open rather than an install.
 
