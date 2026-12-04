@@ -440,9 +440,11 @@ the next frame. `ImageProcessor.histogram` is gone; the tally is now a pure
    sub-100% render. Decide deliberately.
 2. **`kCIContextWorkingColorSpace` precision.** Setting `extendedLinearSRGB` + `RGBAh` changes
    intermediate precision for every render and needs a soft-clip before the 8-bit encoders (16-bit TIFF
-   hides the out-of-gamut shifts). *Recommend: defer, CI default for v1.*
+   hides the out-of-gamut shifts). *Recommend: defer, CI default for v1.* **Decided (12/2026): deferred.** Core
+   Image's default working space stays for v1; revisit with the soft-clip it needs.
 3. **Display P3.** Flipping `WorkingSpace.current` moves LUT-interp and output in lockstep, but derived
-   LUTs were fit in sRGB and would mis-map. Prerequisite: a `buildSpace` on `CubeLUT`, or re-fit derive.
+   LUTs were fit in sRGB and would mis-map. Prerequisite: a `buildSpace` on `CubeLUT`, or re-fit derive. **Decided
+   (12/2026): deferred** until a `CubeLUT` records the space it was built in; output stays sRGB.
 4. ~~**New-image document policy.**~~ **Decided at Step 5: keep.** The document survives an open, so a
    look can be auditioned across a folder — which is what the app already did with its LUT selection
    and intensity, so the cutover changed nothing here.
