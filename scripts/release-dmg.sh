@@ -78,8 +78,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
 EOF
 
 echo "==> Signing app"
-# No sandbox: LUTzy.entitlements is not applied yet (see CLAUDE.md); the hardened runtime is what
-# notarization requires.
+# No sandbox: releases still ship the SwiftPM build. The sandboxed app is the Xcode target
+# (LUTzy.xcodeproj), which applies LUTzy.entitlements; the hardened runtime is what notarization needs.
 codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APP" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

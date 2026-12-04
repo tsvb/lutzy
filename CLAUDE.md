@@ -6,16 +6,21 @@ LUTzy is a native **macOS 26+** app (**Swift 6 language mode**, SwiftUI + Core I
 
 - Build: `swift build`
 - Run (fast iteration; no sandbox/icon): `swift run`
-- In Xcode (better debugger, same executable): open `Package.swift` and Run. **This does not produce
-  an icon or a sandboxed app** — `Package.swift` excludes `Assets.xcassets` and `LUTzy.entitlements`
-  from the target and there is no `Info.plist` or bundle identifier, so both paths build a bare
-  SwiftPM executable.
-- Release: `scripts/release-dmg.sh <version>` is the only path that builds a real `LUTzy.app`. It wraps
-  the universal release executable in a bundle with an `Info.plist`, the icon (the appiconset's ten
-  PNGs, via `iconutil`) and `Credits.rtf`, signs it with the hardened runtime, notarizes, and packages
-  a DMG. It does **not** apply `LUTzy.entitlements`, so no build is sandboxed; that still needs an
-  Xcode app target that does not exist yet.
-- Tests: `swift test`. CI runs debug build → tests → release build.
+- The real app: open `LUTzy.xcodeproj` (or `xcodebuild -project LUTzy.xcodeproj -scheme LUTzy
+  build`). One hand-written app target — `Sources/LUTzy/LUTzyApp.swift`, the asset catalog,
+  `Credits.rtf`, `LUTzy.entitlements` — linked against the package's `LUTzyKit` through a local
+  package reference. It is **sandboxed**, signs ad hoc by default (`CODE_SIGN_IDENTITY = "-"`), and
+  generates its `Info.plist` from `INFOPLIST_KEY_*` settings that mirror `release-dmg.sh`'s. Its module
+  is `LUTzyApp` so it cannot collide with the package's own `LUTzy` executable target. Its
+  `MARKETING_VERSION` is set by hand; keep it at the latest release. Opening `Package.swift` instead
+  builds the bare executable, like `swift run`.
+- Release: `scripts/release-dmg.sh <version>` still ships the **SwiftPM** build, not the Xcode target. It
+  wraps the universal release executable in a bundle with an `Info.plist`, the icon (the appiconset's
+  ten PNGs, via `iconutil`) and `Credits.rtf`, signs it with the hardened runtime, notarizes, and
+  packages a DMG. It does **not** apply `LUTzy.entitlements`, so releases are not sandboxed yet;
+  moving them to the Xcode target is a separate decision (existing installs would lose their folder
+  settings once, and the sandboxed updater downloads and reveals rather than replacing itself).
+- Tests: `swift test`. CI runs debug build → tests → release build → the Xcode app target.
 
 **SDK and deployment target are different things — don't conflate them.** CI runs on GitHub's
 `xcode-27` label (Xcode 27, macOS 27 SDK); `Package.swift` deploys to **macOS 26**. Building against
