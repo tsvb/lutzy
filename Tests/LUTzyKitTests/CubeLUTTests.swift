@@ -276,6 +276,41 @@ final class CubeLUTTests: TempDirectoryTestCase {
         }
     }
 
+    /// The un-graded side of the mix can carry values outside 0…1 — RAW develop and the Adjust panel
+    /// run before the LUT, in extended linear light. The sRGB tone curves must carry those through:
+    /// finite, and each channel moving steadily from one end to the other, never past either.
+    /// (Core Image's curves are symmetric about zero and extend past 1; measured, -0.2 → 0.2 reads
+    /// -0.048 / 0 / 0.048 at 25 / 50 / 75%.)
+    func testAnOutOfRangeSourceBlendsFinitelyBetweenItsEnds() throws {
+        let linear = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
+        func pixel(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) throws -> CIImage {
+            CIImage(color: try XCTUnwrap(CIColor(red: r, green: g, blue: b, alpha: 1, colorSpace: linear)))
+                .cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        func read(_ image: CIImage) -> [Float] {
+            var px = [Float](repeating: 0, count: 4)
+            CIContext().render(image, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                               format: .RGBAf, colorSpace: linear)
+            return Array(px.prefix(3))
+        }
+        let from: [Float] = [-0.2, 1.6, 0.5], to: [Float] = [0.2, 0.2, 0.2]
+        let fromImage = try pixel(-0.2, 1.6, 0.5), toImage = try pixel(0.2, 0.2, 0.2)
+
+        var previous = from
+        for t in [0.25, 0.5, 0.75] {
+            let mixed = read(CubeLUT.perceptualMix(from: fromImage, to: toImage, by: t))
+            for c in 0..<3 {
+                let (lo, hi) = (min(from[c], to[c]), max(from[c], to[c]))
+                XCTAssertTrue(mixed[c].isFinite, "channel \(c) at \(t) is \(mixed[c])")
+                XCTAssertTrue((lo - 1e-4)...(hi + 1e-4) ~= mixed[c],
+                              "channel \(c) at \(t) left its ends: \(mixed[c]) not in \(lo)…\(hi)")
+                XCTAssertTrue(from[c] < to[c] ? mixed[c] >= previous[c] - 1e-4 : mixed[c] <= previous[c] + 1e-4,
+                              "channel \(c) went back on itself at \(t)")
+            }
+            previous = mixed
+        }
+    }
+
     func testIntensityIsClampedToUnitRange() throws {
         let cube = [SIMD3<Float>](repeating: .zero, count: 8)
         let lut = CubeLUT(cube: cube, size: 2, name: "toBlack")
