@@ -84,6 +84,27 @@ final class AppViewModelTests: TempDirectoryTestCase {
         XCTAssertNil(viewModel.document.lut.lutID)
     }
 
+    /// Any of the window's sheets blocks the menu bar from acting on it (B26): `ContentView` stops
+    /// publishing the view model to `LUTzyCommands` while one is up. The publishing itself needs a
+    /// UI session; which states count as "a sheet is up" does not.
+    func testEachSheetBlocksTheWindowsMenuCommands() {
+        let viewModel = AppViewModel(engine: FakeRenderEngine())
+        XCTAssertFalse(viewModel.isPresentingSheet)
+
+        viewModel.derive.isSheetPresented = true
+        XCTAssertTrue(viewModel.isPresentingSheet, "the Derive sheet")
+        viewModel.derive.isSheetPresented = false
+
+        viewModel.updates.isSheetPresented = true
+        XCTAssertTrue(viewModel.isPresentingSheet, "the update sheet")
+        viewModel.updates.isSheetPresented = false
+
+        viewModel.isPhotosPickerPresented = true
+        XCTAssertTrue(viewModel.isPresentingSheet, "the Photos picker")
+        viewModel.isPhotosPickerPresented = false
+        XCTAssertFalse(viewModel.isPresentingSheet)
+    }
+
     func testExportStatusReachesTheStatusBar() {
         let viewModel = AppViewModel()
         viewModel.export.onStatus?("Exported: photo.jpg")

@@ -7,8 +7,9 @@ import SwiftUI
 
 extension FocusedValues {
     /// The view model of the LUTzy window in front, published by `ContentView` with
-    /// `focusedSceneValue`. `nil` while no LUTzy window is key — the Settings window, say — which
-    /// disables every item that needs one.
+    /// `focusedSceneValue`. `nil` while no LUTzy window is key — the Settings window, say — or while
+    /// that window has a sheet up (`AppViewModel.isPresentingSheet`), which disables every item
+    /// that needs one.
     @Entry var appViewModel: AppViewModel?
 }
 

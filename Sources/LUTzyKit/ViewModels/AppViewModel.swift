@@ -48,6 +48,14 @@ final class AppViewModel {
     /// `@FocusedValue` instead. Weak, so a closed window's view model is not kept alive by it.
     static weak var lastActive: AppViewModel?
 
+    /// Whether this window has a sheet up — Derive, the update sheet, or the Photos picker. The menu
+    /// bar stops acting on the window while it does (`ContentView`'s `focusedSceneValue`): a sheet
+    /// blocks its window. Checked in a running app (12/2026): with the Derive sheet open, every
+    /// window command in the menu bar was still enabled and acted on the window behind it (B26).
+    var isPresentingSheet: Bool {
+        derive.isSheetPresented || updates.isSheetPresented || isPhotosPickerPresented
+    }
+
     /// How to reproduce the open image. Held instead of a decoded `CIImage` because a RAW has to be
     /// re-developed to honor `document.rawDevelop` (§4.2).
     private var imageSource: ImageSource?

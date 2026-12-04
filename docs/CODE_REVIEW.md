@@ -474,7 +474,13 @@ Return took ⌘Z away from the image. What remains, all Low:
 - **Unverified in a UI session:** ~~that `Slider` reports `onEditingChanged(true)` before its first
   value (if not, every drag is two steps)~~ — settled by the option-click check above: had the
   session opened after the click's first value, that value would have been a step of its own and
-  one ⌘Z could not have undone it. Still open: how `@FocusedValue` behaves while a sheet is up.
+  one ⌘Z could not have undone it. ~~Still open: how `@FocusedValue` behaves while a sheet is up.~~
+  **Checked and fixed** (12/2026): read through accessibility in a running app, with the Derive
+  sheet open every window command in the menu bar — Open Image, Choose LUT Folder, Derive, Zoom to
+  Fit — stayed enabled and acted on the window behind the sheet. `ContentView` now withholds the
+  view model from the menus while any of its sheets is up (`AppViewModel.isPresentingSheet`), and
+  the same check then read every one of them disabled.
+  `AppViewModelTests.testEachSheetBlocksTheWindowsMenuCommands`.
 - ~~**Two windows exporting into one folder** can still pick the same name — each window has its own
   `ExportCoordinator` — and with `.atomic` the later write replaces the earlier quietly.~~
   **[fixed]** (12/2026): Export All takes its name as the file lands, not before the encode.

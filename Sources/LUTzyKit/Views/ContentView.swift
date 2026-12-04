@@ -46,8 +46,10 @@ public struct ContentView: View {
             .sheet(isPresented: Bindable(viewModel.updates).isSheetPresented) {
                 UpdateSheet(coordinator: viewModel.updates)
             }
-            // The menu bar acts on the front window's view model (`LUTzyCommands`).
-            .focusedSceneValue(\.appViewModel, viewModel)
+            // The menu bar acts on the front window's view model (`LUTzyCommands`) — but not while a
+            // sheet is up. A sheet blocks its window, as it does everywhere on macOS: with the
+            // Derive sheet open, ⌘O, ⇧⌘L, ⌘S and the rest used to act on the window behind it.
+            .focusedSceneValue(\.appViewModel, viewModel.isPresentingSheet ? nil : viewModel)
             // And the Settings window, which has no view model, on the last one in front.
             .onChange(of: appearsActive, initial: true) { _, active in
                 if active { AppViewModel.lastActive = viewModel }
