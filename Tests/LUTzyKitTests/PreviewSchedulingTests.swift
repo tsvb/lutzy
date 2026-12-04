@@ -45,15 +45,13 @@ final class PreviewSchedulingTests: TempDirectoryTestCase {
 
     // MARK: - Across opens
 
-    /// A failed open leaves the image on screen, so it must leave that image's renders running too.
-    /// `load()` cancels both loops before it knows the decode will fail, and only the success branch
-    /// used to start them again — so an edit whose render was in flight never drew, and the preview
-    /// sat one edit behind `document` beside an image that never left. Same shape as B15.
-    func testAFailedOpenStillDrawsTheEditItCutShort() async throws {
+    /// A failed open takes the previous image off the canvas (B24), so nothing of it may be drawn
+    /// afterwards: not the frame that was in flight, and no render restarted for it. (Before B24 the
+    /// image stayed, and B21 restarted its renders so an edit cut short still drew.)
+    func testAFailedOpenDrawsNothingOfThePreviousImage() async throws {
         let fake = FakeRenderEngine()
         let viewModel = AppViewModel(engine: fake)
         try await openAndSettle(viewModel, fake)
-        let shown = viewModel.previewNSImage
 
         await fake.gatePreviews()
         viewModel.adjustmentBinding(for: .exposure).wrappedValue = 0.5
@@ -62,15 +60,15 @@ final class PreviewSchedulingTests: TempDirectoryTestCase {
         let broken = tempDirectory.appendingPathComponent("broken.png")
         try Data("not an image".utf8).write(to: broken)
         viewModel.openImage(url: broken)
-        try await waitUntil("the failed open to report") { viewModel.errorMessage != nil }
+        try await waitUntil("the failed open to show") { viewModel.failedOpen != nil }
+        XCTAssertNil(viewModel.previewNSImage, "the previous image's frame must leave with it")
+        let requested = await fake.previewRequests.count
 
-        // The open canceled the parked render, which will discard its frame on waking. Only a
-        // render restarted after the failure can put the edit on screen.
-        try await waitUntil("the edit to be rendered again") {
-            await fake.previewRequests.filter { $0.document.adjustments == [.exposure(ev: 0.5)] }.count == 2
-        }
-        await fake.releasePreviews()
-        try await waitUntil("the edit to reach the screen") { viewModel.previewNSImage !== shown }
+        await fake.releasePreviews()   // the parked render wakes, canceled
+        for _ in 0..<200 { await Task.yield() }
+        XCTAssertNil(viewModel.previewNSImage, "a frame of the image that left was drawn")
+        let after = await fake.previewRequests.count
+        XCTAssertEqual(after, requested, "a render was started for an image no longer open")
     }
 
     /// An edit made while the next image decodes starts a render of the image being left. On

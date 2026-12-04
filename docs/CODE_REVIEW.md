@@ -219,6 +219,7 @@ Narrow, but reachable and unbounded. Found by the opposition pass while checking
 `refreshCapabilities()` already did, and it is the only place that knows a replacement is actually
 coming. On a successful open that runs in the same main-actor turn as the decode, so the behavior is
 unchanged; on a failed one the probe finishes and describes the image the user is still looking at.
+(*Since B24* a failed open takes that image off the canvas and drops its probe with it.)
 At most one probe's *answer* is ever published — the superseded task's `Task.isCancelled` guard
 discards it — but two probe tasks can be alive at once. Canceling the handle cannot resume a task
 already suspended inside `rawCapabilities(for:)`, and the guard sits after that `await`. **This
@@ -375,7 +376,8 @@ B15's shape, one level over. `load()` cancels both render loops before decoding,
 was opened never drew: the canceled render discards its frame on waking, so the preview sat one edit
 behind `document` beside the image that never left. **Fix:** the `.failure` branch reschedules both
 loops — restart what describes the image still displayed, as B15 did for the probe.
-`PreviewSchedulingTests.testAFailedOpenStillDrawsTheEditItCutShort`.
+**Superseded by B24** (12/2026): a failed open now takes the image off the canvas, so nothing of
+it is redrawn — `PreviewSchedulingTests.testAFailedOpenDrawsNothingOfThePreviousImage`.
 
 ### B22 — A new image waited for a frame of the one it replaced · Low · [fixed]
 
@@ -396,7 +398,7 @@ keeps the image on screen selected wherever it now sorts (`loadFromFolder(_:keep
 file is gone, `refreshSource()` opens the first image. Pinned at the collection level in
 `LibraryScanTests`; the view model's half has no test, for B20's reason.
 
-### B24 — The browser highlights a file that failed to open · Low · [open]
+### B24 — The browser highlights a file that failed to open · Low · [fixed]
 
 `selectCollectionImage` moves `selectedIndex` before the decode, and a failed decode leaves it there
 while the canvas still shows the previous image. **Deliberately not rolled back:** snapping the
@@ -405,6 +407,16 @@ and never gets past. The highlight staying put is what lets ←/→ step over a 
 defect is that the canvas does not say the highlighted file could not be opened, which is a UI
 decision. It does not block Step 11: a per-image store commits its key when an open *succeeds*,
 not when a row is selected.
+
+**Decided and fixed (12/2026): the canvas says so.** A failed open takes the previous image off the
+canvas as a close would — its edits filed, its renders, probe, EXIF read and histogram stopped,
+the inspector closed — and shows "Couldn’t open ‹name›" with the reason (the file has gone, or it
+does not decode). The folder and the highlight stay, so ←/→ step on past a broken file, and
+nothing can export an image other than the one selected. The alert is gone: the canvas is the
+message, and an alert per broken file would stop ←/→ at each one. `FailedOpenTests`, and the
+rewritten `EditHistoryTests.testAFailedOpenFilesThePreviousImagesEdits`,
+`LoadCancellationTests.testAFailedOpenTakesThePreviousImagesProbeWithIt` and
+`PreviewSchedulingTests.testAFailedOpenDrawsNothingOfThePreviousImage`.
 
 ### B25 — The menu bar acted on every window at once · Medium · [fixed]
 
