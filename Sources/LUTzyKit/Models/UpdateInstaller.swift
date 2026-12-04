@@ -31,6 +31,7 @@ enum UpdateInstaller {
         case signatureRejected(String)
         case destinationNotWritable(URL)
         case swapFailed(String)
+        case noDownloadsFolder
 
         var errorDescription: String? {
             switch self {
@@ -50,6 +51,8 @@ enum UpdateInstaller {
                 return "LUTzy cannot write to \(url.path). Move the app somewhere you own, or install the update by hand."
             case .swapFailed(let detail):
                 return "The update could not be put in place. \(detail)"
+            case .noDownloadsFolder:
+                return "There is no Downloads folder to put the update in. Download the release instead."
             }
         }
     }
@@ -85,6 +88,36 @@ enum UpdateInstaller {
     static var canInstallInPlace: Bool {
         guard let app = runningAppBundle else { return false }
         return signingIdentity(of: app) != nil
+    }
+
+    // MARK: - How this build can update
+
+    /// What "install" can mean for the running build.
+    enum Method: Equatable, Sendable {
+        /// Download, verify, swap the bundle in place, relaunch — an unsandboxed, signed `.app`.
+        case replaceAndRelaunch
+        /// Download and verify the disk image, put it in Downloads and open it, for the user to drag
+        /// across — a sandboxed, signed `.app`, which cannot write outside its container, so cannot
+        /// replace itself in /Applications, and cannot run `hdiutil` to look inside the image.
+        case downloadAndReveal
+        /// Neither: an unsigned or unbundled build (`swift run`, an ad-hoc Xcode build) has no Team
+        /// ID to verify a download against. The sheet offers the release page.
+        case releasePage
+
+        static func `for`(signedBundle: Bool, sandboxed: Bool) -> Method {
+            guard signedBundle else { return .releasePage }
+            return sandboxed ? .downloadAndReveal : .replaceAndRelaunch
+        }
+    }
+
+    /// Whether this process runs in the App Sandbox: the system sets this variable for every
+    /// sandboxed process, and nothing else does.
+    static var isSandboxed: Bool {
+        ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    }
+
+    static var currentMethod: Method {
+        .for(signedBundle: canInstallInPlace, sandboxed: isSandboxed)
     }
 
     // MARK: - Steps
@@ -135,11 +168,7 @@ enum UpdateInstaller {
               let code = staticCode else {
             throw InstallError.signatureRejected("The app could not be read.")
         }
-        let text = "anchor apple generic"
-            + " and certificate 1[field.1.2.840.113635.100.6.2.6]"      // Developer ID CA
-            + " and certificate leaf[field.1.2.840.113635.100.6.1.13]"  // Developer ID Application
-            + " and certificate leaf[subject.OU] = \"\(identity.teamID)\""
-            + " and identifier \"\(identity.bundleID)\""
+        let text = requirementText(teamID: identity.teamID, bundleID: identity.bundleID)
         var requirement: SecRequirement?
         guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
               let req = requirement else {
@@ -151,6 +180,62 @@ enum UpdateInstaller {
         if status != errSecSuccess {
             let detail = errors?.takeRetainedValue().localizedDescription ?? "OSStatus \(status)"
             throw InstallError.signatureRejected(detail)
+        }
+    }
+
+    /// The code requirement a download must meet: Developer ID, signed by this team, and — for an
+    /// app — this bundle identifier. A disk image has no bundle identifier of the app's (codesign
+    /// names it after the file), so its check stops at the team.
+    static func requirementText(teamID: String, bundleID: String?) -> String {
+        var text = "anchor apple generic"
+            + " and certificate 1[field.1.2.840.113635.100.6.2.6]"      // Developer ID CA
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13]"  // Developer ID Application
+            + " and certificate leaf[subject.OU] = \"\(teamID)\""
+        if let bundleID { text += " and identifier \"\(bundleID)\"" }
+        return text
+    }
+
+    /// Check a downloaded **disk image's own signature** against this team. The sandboxed path's
+    /// version of `verify(_:against:)`: it cannot mount the image to check the app inside, but
+    /// `release-dmg.sh` signs (and notarizes) the DMG itself with the same Developer ID, so the image
+    /// is checkable as it stands. Gatekeeper then checks the app inside when it is first opened.
+    static func verifyDiskImage(_ dmg: URL, teamID: String) throws {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(dmg as CFURL, [], &staticCode) == errSecSuccess,
+              let code = staticCode else {
+            throw InstallError.signatureRejected("The disk image could not be read.")
+        }
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(requirementText(teamID: teamID, bundleID: nil) as CFString, [],
+                                             &requirement) == errSecSuccess,
+              let req = requirement else {
+            throw InstallError.signatureRejected("The verification requirement could not be built.")
+        }
+        var errors: Unmanaged<CFError>?
+        let status = SecStaticCodeCheckValidityWithErrors(code, SecCSFlags(rawValue: kSecCSStrictValidate), req, &errors)
+        if status != errSecSuccess {
+            let detail = errors?.takeRetainedValue().localizedDescription ?? "OSStatus \(status)"
+            throw InstallError.signatureRejected(detail)
+        }
+    }
+
+    /// Move `file` into `folder` under its own name, or `name 2`, `name 3`, … — never replacing
+    /// anything already there (`moveItem` refuses an existing destination).
+    static func moveWithoutReplacing(_ file: URL, into folder: URL) throws -> URL {
+        let base = file.deletingPathExtension().lastPathComponent, ext = file.pathExtension
+        var n = 1
+        while true {
+            let name = n == 1 ? file.lastPathComponent : "\(base) \(n)" + (ext.isEmpty ? "" : ".\(ext)")
+            let candidate = folder.appendingPathComponent(name)
+            if !FileManager.default.fileExists(atPath: candidate.path) {
+                do {
+                    try FileManager.default.moveItem(at: file, to: candidate)
+                    return candidate
+                } catch CocoaError.fileWriteFileExists {
+                    // Taken since the check: try the next name.
+                }
+            }
+            n += 1
         }
     }
 
@@ -235,6 +320,25 @@ enum UpdateInstaller {
         }
         await detach(mountPoint)
         return currentApp
+    }
+
+    /// The sandboxed path: download, verify the disk image, and move it into Downloads. Returns
+    /// where it landed; the caller opens it. Nothing is installed — the user drags the app across.
+    static func downloadToDownloads(_ release: Release) async throws -> URL {
+        guard let currentApp = runningAppBundle else { throw InstallError.notAnAppBundle }
+        guard let identity = signingIdentity(of: currentApp) else { throw InstallError.runningAppUnsigned }
+        guard let dmgURL = release.diskImageURL else { throw InstallError.noDiskImage }
+        guard let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
+            throw InstallError.noDownloadsFolder
+        }
+
+        let dmg = try await download(dmgURL)
+        defer { try? FileManager.default.removeItem(at: dmg.deletingLastPathComponent()) }
+        try verifyDiskImage(dmg, teamID: identity.teamID)
+        UpdateCoordinator.log.info("disk image verified for team \(identity.teamID)")
+        let placed = try moveWithoutReplacing(dmg, into: downloads)
+        UpdateCoordinator.log.info("downloaded to \(placed.path)")
+        return placed
     }
 
     // MARK: - Process helper

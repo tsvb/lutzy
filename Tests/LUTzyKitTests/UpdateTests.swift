@@ -95,12 +95,16 @@ final class UpdateTests: TempDirectoryTestCase {
     private func makeCoordinator(
         current: String? = "0.1.0",
         defaults: UserDefaults? = nil,
+        method: UpdateInstaller.Method = .replaceAndRelaunch,
         fetch: @escaping UpdateCoordinator.Fetch,
-        install: @escaping UpdateCoordinator.Install = { _ in throw CocoaError(.featureUnsupported) }
+        install: @escaping UpdateCoordinator.Install = { _ in throw CocoaError(.featureUnsupported) },
+        download: @escaping UpdateCoordinator.Download = { _ in throw CocoaError(.featureUnsupported) },
+        reveal: @escaping @MainActor (URL) -> Void = { _ in }
     ) -> UpdateCoordinator {
         UpdateCoordinator(
-            currentVersion: current.flatMap(AppVersion.init), canInstallInPlace: true,
-            defaults: defaults ?? makeDefaults(), fetch: fetch, install: install
+            currentVersion: current.flatMap(AppVersion.init), method: method,
+            defaults: defaults ?? makeDefaults(), fetch: fetch, install: install,
+            downloadToDownloads: download, reveal: reveal
         )
     }
 
@@ -199,6 +203,81 @@ final class UpdateTests: TempDirectoryTestCase {
             if case .failed(let message) = coordinator.phase { return message.contains("wrong team") }
             return false
         }
+    }
+
+    // MARK: - A sandboxed build
+
+    /// Which install a build can offer: a sandboxed signed app cannot replace itself in
+    /// /Applications, so it downloads and reveals; an unsigned one has nothing to verify against.
+    func testTheInstallMethodFollowsTheSandboxAndTheSignature() {
+        XCTAssertEqual(UpdateInstaller.Method.for(signedBundle: true, sandboxed: false), .replaceAndRelaunch)
+        XCTAssertEqual(UpdateInstaller.Method.for(signedBundle: true, sandboxed: true), .downloadAndReveal)
+        XCTAssertEqual(UpdateInstaller.Method.for(signedBundle: false, sandboxed: true), .releasePage)
+        XCTAssertEqual(UpdateInstaller.Method.for(signedBundle: false, sandboxed: false), .releasePage)
+    }
+
+    /// The sandboxed install downloads, never swaps: it ends with the image in Downloads, opened,
+    /// and the in-place installer never called.
+    func testASandboxedInstallDownloadsAndRevealsInsteadOfSwapping() async throws {
+        let release = Self.makeRelease("0.2.0")
+        let placed = tempDirectory.appendingPathComponent("LUTzy-0.2.0.dmg")
+        var revealed: [URL] = []
+        let coordinator = makeCoordinator(
+            method: .downloadAndReveal,
+            fetch: { release },
+            install: { _ in XCTFail("a sandboxed build must not try to replace itself"); return placed },
+            download: { _ in placed },
+            reveal: { revealed.append($0) }
+        )
+        coordinator.install(release)
+        XCTAssertEqual(coordinator.phase, .downloading(release))
+        try await waitUntil("the download") { coordinator.phase == .downloaded(release, placed) }
+        XCTAssertEqual(revealed, [placed])
+    }
+
+    func testAFailedSandboxedDownloadLeavesTheMessageOnTheSheet() async throws {
+        let release = Self.makeRelease("0.2.0")
+        let coordinator = makeCoordinator(
+            method: .downloadAndReveal, fetch: { release },
+            download: { _ in throw UpdateInstaller.InstallError.signatureRejected("wrong team") }
+        )
+        coordinator.install(release)
+        try await waitUntil("the failure") {
+            if case .failed(let message) = coordinator.phase { return message.contains("wrong team") }
+            return false
+        }
+    }
+
+    /// A disk image is checked for the team alone: codesign names a DMG after its file, so it has
+    /// no bundle identifier of the app's to match. An app is checked for both.
+    func testTheDiskImageRequirementOmitsTheBundleIdentifier() {
+        let app = UpdateInstaller.requirementText(teamID: "ABCDE12345", bundleID: "com.timvbs.LUTzy")
+        let dmg = UpdateInstaller.requirementText(teamID: "ABCDE12345", bundleID: nil)
+        XCTAssertTrue(app.hasSuffix(#"and identifier "com.timvbs.LUTzy""#))
+        XCTAssertFalse(dmg.contains("identifier"))
+        XCTAssertTrue(dmg.contains(#"certificate leaf[subject.OU] = "ABCDE12345""#))
+        XCTAssertTrue(dmg.hasPrefix("anchor apple generic"))
+    }
+
+    /// An unsigned disk image fails verification — the check is real, not a pass-through.
+    func testAnUnsignedDiskImageIsRejected() throws {
+        let fake = tempDirectory.appendingPathComponent("LUTzy-0.2.0.dmg")
+        try Data("not a disk image".utf8).write(to: fake)
+        XCTAssertThrowsError(try UpdateInstaller.verifyDiskImage(fake, teamID: "ABCDE12345"))
+    }
+
+    /// The image goes into Downloads beside anything already there, never over it.
+    func testTheDownloadNeverReplacesAFileInDownloads() throws {
+        let downloads = tempDirectory.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: downloads.appendingPathComponent("LUTzy-0.2.0.dmg"))
+        let fresh = tempDirectory.appendingPathComponent("LUTzy-0.2.0.dmg")
+        try Data("new".utf8).write(to: fresh)
+
+        let placed = try UpdateInstaller.moveWithoutReplacing(fresh, into: downloads)
+        XCTAssertEqual(placed.lastPathComponent, "LUTzy-0.2.0 2.dmg")
+        XCTAssertEqual(try Data(contentsOf: downloads.appendingPathComponent("LUTzy-0.2.0.dmg")), Data("mine".utf8))
+        XCTAssertEqual(try Data(contentsOf: placed), Data("new".utf8))
     }
 
     // MARK: - UpdateInstaller.swap
