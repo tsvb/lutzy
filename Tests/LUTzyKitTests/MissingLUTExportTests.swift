@@ -177,8 +177,14 @@ final class MissingLUTExportTests: TempDirectoryTestCase {
 
     // MARK: - The action bar
 
-    /// A LUT whose file goes missing while selected: the preview is ungraded, so the bar stops
-    /// naming it. Selecting another LUT shows that one's name at once, not the last one's verdict.
+    /// A LUT whose file is gone by the time it is selected: the preview is ungraded, so the bar
+    /// stops naming it. Selecting another LUT shows that one's name at once, not the last one's
+    /// verdict.
+    ///
+    /// Gone *before* it is selected, as it would have to be against the real engine: once a LUT has
+    /// rendered, its filter is cached and goes on applying after the file goes — the preview stays
+    /// graded, and the bar rightly keeps the name. (The fake keeps no cache, so it would answer
+    /// either way; the order here is the one that describes the app.)
     func testTheBarSaysMissingOnceTheSelectedLUTCannotBeRead() async throws {
         let viewModel = AppViewModel(engine: FakeRenderEngine())
         let gone = try Fixtures.writeCube(Fixtures.identityCubeText(size: 2), named: "A_Look.cube", in: tempDirectory)
@@ -190,9 +196,8 @@ final class MissingLUTExportTests: TempDirectoryTestCase {
         viewModel.openImage(url: try imageURL())
         let deadline = Date().addingTimeInterval(5)
         while viewModel.sourceImage == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        viewModel.selectLUT(a)
         try FileManager.default.removeItem(at: gone)
-        viewModel.setLUTIntensity(0.9)   // a render, which settles and asks
+        viewModel.selectLUT(a)   // renders, settles, and asks
         while !viewModel.isLUTUnreadable, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
 
         XCTAssertEqual(viewModel.lutBarTitle, "Missing LUT")
