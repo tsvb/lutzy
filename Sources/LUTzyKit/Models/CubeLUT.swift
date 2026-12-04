@@ -276,10 +276,11 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
     /// and the source share the same extent (a color cube is a per-pixel
     /// remap), so the dissolve is a clean opacity blend.
     ///
-    /// Note the crossfade happens in the `CIContext`'s working space (≈ linear light), **not** in
-    /// `space` — that argument governs cube interpolation only. Measured: a to-black LUT over white
-    /// reads 188 at intensity 0.5, where a perceptual mix would read ~128. See `docs/PHASE2_SPEC.md`
-    /// §8.1; changing it later is a visible look change for every sub-100% render.
+    /// **The crossfade is perceptual** — mixed in sRGB-encoded values, as layer opacity is in an
+    /// image editor — so half strength looks like half the grade. A to-black LUT over white reads
+    /// 255 / 191 / 128 / 64 / 0 at intensity 0 / .25 / .5 / .75 / 1. It used to mix in the
+    /// `CIContext`'s linear working space, which read 255 / 225 / 188 / 137 / 0: half strength looked
+    /// much closer to the original than to the grade. Decided in `docs/PHASE2_SPEC.md` §8.1 (12/2026).
     func apply(to image: CIImage, intensity: Double, space: WorkingSpace = .current) -> CIImage? {
         let t = max(0, min(1, intensity))
         // Build nothing when the LUT contributes nothing — a 65³ cube is ~4.4 MB to hand over.
@@ -291,8 +292,8 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
     ///
     /// Exists so `RenderPipeline` can pass a filter from `LUTFilterCache` without a second copy of the
     /// dissolve logic. Two implementations of a crossfade would be two things to keep in step, and
-    /// §8.1 of the spec is explicit that the blend's behavior is shipping behavior — a divergence
-    /// here would be a visible look change on one path only.
+    /// the blend is shipping behavior (§8.1) — a divergence here would be a visible look change on
+    /// one path only.
     func apply(to image: CIImage, intensity: Double, using cubeFilter: CIFilter?) -> CIImage? {
         let t = max(0, min(1, intensity))
         if t <= 0 { return image }
@@ -302,11 +303,23 @@ struct CubeLUT: Identifiable, Hashable, Sendable {
         guard let graded = cubeFilter.outputImage else { return nil }
         if t >= 1 { return graded }
 
-        guard let mix = CIFilter(name: "CIDissolveTransition") else { return graded }
-        mix.setValue(image, forKey: kCIInputImageKey)
-        mix.setValue(graded, forKey: kCIInputTargetImageKey)
-        mix.setValue(t, forKey: kCIInputTimeKey)
-        return mix.outputImage ?? graded
+        return Self.perceptualMix(from: image, to: graded, by: t)
+    }
+
+    /// `from` crossfaded toward `to` by `t`, in sRGB-encoded values rather than linear light (§8.1).
+    ///
+    /// Both images are encoded with the sRGB tone curve, dissolved, and decoded back into the
+    /// context's linear working space, so the rest of the graph is unchanged. The curve is sRGB's
+    /// because output is sRGB (`WorkingSpace.current`); Display P3, deferred in §8.3, shares that
+    /// transfer curve, so it would not need this to change. Internal so a test can write the same
+    /// mix out independently.
+    static func perceptualMix(from: CIImage, to: CIImage, by t: Double) -> CIImage {
+        from.applyingFilter("CILinearToSRGBToneCurve")
+            .applyingFilter("CIDissolveTransition", parameters: [
+                kCIInputTargetImageKey: to.applyingFilter("CILinearToSRGBToneCurve"),
+                kCIInputTimeKey: t,
+            ])
+            .applyingFilter("CISRGBToneCurveToLinear")
     }
 
     // MARK: - Writing

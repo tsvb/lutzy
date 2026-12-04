@@ -437,7 +437,10 @@ the next frame. `ImageProcessor.histogram` is gone; the tally is now a pure
    in the cube's interpolation space. Measured on the current build, a to-black LUT over white reads
    255 / 225 / **188** / 137 / 0 at intensity 0 / .25 / .5 / .75 / 1 — a perceptual mix would read ~128
    at half. This is shipping behavior today, so changing it later is a visible look change for every
-   sub-100% render. Decide deliberately.
+   sub-100% render. Decide deliberately. **Decided (12/2026): perceptual.** `CubeLUT.perceptualMix`
+   encodes both sides with the sRGB tone curve, dissolves, and decodes back to linear, so the same
+   render now reads 255 / 191 / 128 / 64 / 0 — half strength is half the grade, as layer opacity is
+   in an image editor. Pinned by `CubeLUTTests.testIntensityIsAPerceptualBlend`.
 2. **`kCIContextWorkingColorSpace` precision.** Setting `extendedLinearSRGB` + `RGBAh` changes
    intermediate precision for every render and needs a soft-clip before the 8-bit encoders (16-bit TIFF
    hides the out-of-gamut shifts). *Recommend: defer, CI default for v1.* **Decided (12/2026): deferred.** Core
