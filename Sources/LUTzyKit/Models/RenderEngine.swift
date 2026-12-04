@@ -77,6 +77,13 @@ protocol RenderEngining: Sendable {
     /// cache keeps serving the first cube and the second save silently does nothing on screen.
     func invalidateLUTCache() async
 
+    /// Whether this engine can apply `lut` — whether a cube filter for it builds, or is cached.
+    ///
+    /// Asked of the engine rather than of the file, because each engine has its own filter cache: a
+    /// `.cube` deleted while selected still renders from a cached filter. So the screen engine's
+    /// answer matches the picture on screen, and the export engine's matches what a file would get.
+    func canApplyLUT(_ lut: CubeLUT, space: WorkingSpace) async -> Bool
+
     /// What this source's RAW decoder can do, and where its own defaults sit. `nil` for a non-RAW.
     ///
     /// On the protocol because the develop inspector needs it and cannot reach a `CIRAWFilter`:
@@ -211,6 +218,8 @@ actor RenderEngine: RenderEngining {
         space: WorkingSpace = .current,
         metadata: ExportMetadata.Policy = .fromSource(removingLocation: false)
     ) throws -> Data {
+        // Before anything is developed, so a refused RAW export decodes nothing.
+        try requireLUT(document.lut, lut, space)
         guard let graded = buildImage(source, document, lut, scale, space) else {
             throw ImageError.processingFailed
         }
@@ -361,6 +370,24 @@ actor RenderEngine: RenderEngining {
     /// used across renders rather than rebuilt each time — there is no other way to observe it from
     /// outside, and a silently-bypassed cache is invisible in the output.
     var cachedFilterCount: Int { lutCache.count }
+
+    func canApplyLUT(_ lut: CubeLUT, space: WorkingSpace) -> Bool {
+        lutCache.filter(for: lut, space: space) != nil
+    }
+
+    /// **An export refuses a LUT it cannot apply**, rather than writing the image without it.
+    ///
+    /// The pipeline renders an unresolvable LUT as no LUT (`RenderPipeline.buildImage`), which is
+    /// right for a preview drawn sixty times a second and wrong for a file: Export used to write an
+    /// ungraded image, named after the LUT, and report success (`docs/CODE_REVIEW.md` B30). Asked
+    /// here, of the same cache the render would use, so the refusal and the render cannot disagree.
+    /// A LUT at zero strength, or none, contributes nothing and is never refused.
+    private func requireLUT(_ settings: LUTSettings, _ lut: CubeLUT?, _ space: WorkingSpace) throws {
+        guard !settings.isIdentity, let id = settings.lutID else { return }
+        guard let lut, canApplyLUT(lut, space: space) else {
+            throw ImageError.lutUnavailable(lut?.name ?? id.displayName)
+        }
+    }
 
     // MARK: - Private
 

@@ -37,6 +37,13 @@ struct LUTID: Codable, Sendable, Hashable {
     /// discover it later.
     var isDerived: Bool { raw.hasPrefix("derived://") }
 
+    /// A name to show for a LUT this ID no longer resolves to — the file's name without its
+    /// extension, or "Derived LUT" for one that only ever lived in memory. A resolved LUT's own
+    /// `name` is better; this is for when there is no `CubeLUT` left to ask.
+    var displayName: String {
+        isDerived ? "Derived LUT" : URL(fileURLWithPath: raw).deletingPathExtension().lastPathComponent
+    }
+
     // Encoded as a bare string rather than `{"raw": "…"}`. This is a newtype over the path, and the
     // JSON should read like one.
     init(from decoder: Decoder) throws {

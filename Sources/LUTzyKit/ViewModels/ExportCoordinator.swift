@@ -103,6 +103,9 @@ final class ExportCoordinator {
         var canceled = false
         /// Never started: another export was already running. See `refuseIfBusy()`.
         var refused = false
+        /// The LUT could not be applied — refused before the first image, or stopped when its file
+        /// went missing mid-run. Carries the LUT's name. See `lutRefusal(document:lut:)`.
+        var lutUnavailable: String? = nil
     }
 
     /// The status shown when an export is asked for while one is running.
@@ -142,6 +145,23 @@ final class ExportCoordinator {
         exportBaseName(source: source, lut: lut) + "." + format.fileExtension
     }
 
+    // MARK: - A LUT that cannot be applied
+
+    /// Why exporting `document` with `lut` would be refused, or `nil` if it would not be.
+    ///
+    /// A LUT that is set, at more than zero strength, and that this coordinator's engine cannot
+    /// apply — its file moved, deleted, or changed since the scan, or a reference the library no
+    /// longer resolves. Export used to write such an image ungraded, named after the LUT, and report
+    /// success (B30). Asked of the **export** engine, whose filter cache is the one a file would be
+    /// rendered with. The dialogs ask before showing a panel, so nobody picks a destination for an
+    /// export that cannot happen; `RenderEngine.encode` refuses again regardless, which is what
+    /// covers a file that goes missing after the question.
+    func lutRefusal(document: EditDocument, lut: CubeLUT?) async -> ImageError? {
+        guard !document.lut.isIdentity, let id = document.lut.lutID else { return nil }
+        if let lut, await engine.canApplyLUT(lut, space: .current) { return nil }
+        return .lutUnavailable(lut?.name ?? id.displayName)
+    }
+
     // MARK: - Single export
 
     /// Ask for a destination, then export. `suggestedBaseName` is the stem; the
@@ -153,13 +173,19 @@ final class ExportCoordinator {
         suggestedBaseName: String
     ) {
         guard !refuseIfBusy() else { return }
-        let panel = NSSavePanel()
-        panel.title = "Export"
-        panel.nameFieldStringValue = suggestedBaseName + "." + format.fileExtension
-        panel.allowedContentTypes = [format.utType]
+        Task {
+            if let refusal = await lutRefusal(document: document, lut: lut) {
+                onError?(refusal.localizedDescription)
+                return
+            }
+            let panel = NSSavePanel()
+            panel.title = "Export"
+            panel.nameFieldStringValue = suggestedBaseName + "." + format.fileExtension
+            panel.allowedContentTypes = [format.utType]
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        performExport(source: source, document: document, lut: lut, to: url)
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            performExport(source: source, document: document, lut: lut, to: url)
+        }
     }
 
     /// Encode `document` over `source` at full resolution and write it to `url`.
@@ -207,16 +233,22 @@ final class ExportCoordinator {
         }
         guard !refuseIfBusy() else { return }
 
-        let panel = NSOpenPanel()
-        panel.title = "Choose Export Folder"
-        panel.prompt = "Export Here"
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        Task {
+            if let refusal = await lutRefusal(document: document, lut: lut) {
+                onError?(refusal.localizedDescription)
+                return
+            }
+            let panel = NSOpenPanel()
+            panel.title = "Choose Export Folder"
+            panel.prompt = "Export Here"
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            guard panel.runModal() == .OK, let folder = panel.url else { return }
 
-        Task { await performBatchExport(items, document: document, lut: lut, to: folder) }
+            await performBatchExport(items, document: document, lut: lut, to: folder)
+        }
     }
 
     /// The batch core. Renders each item through the engine with progress; an
@@ -244,6 +276,17 @@ final class ExportCoordinator {
         isCancelingBatch = false
         batchProgress = 0
         let total = items.count
+
+        // Once, before the first image: every image gets the same LUT, so if it cannot be applied
+        // to one it cannot be applied to any, and "0 of N (N failed)" would hide why. Asked after
+        // the busy flags are set, so a second export cannot start during the question.
+        if let refusal = await lutRefusal(document: document, lut: lut),
+           case .lutUnavailable(let name) = refusal {
+            isExporting = false
+            isBatchExporting = false
+            onError?(refusal.localizedDescription)
+            return BatchOutcome(exported: 0, failed: 0, total: total, lutUnavailable: name)
+        }
         onStatus?("Exporting 0 of \(total)…")
 
         let fmt = format
@@ -251,6 +294,7 @@ final class ExportCoordinator {
         var exported = 0
         var failed = 0
         var canceled = false
+        var lutLost: String?
 
         for (index, item) in items.enumerated() {
             // Checked between images, never during one: an encode cannot be interrupted, and a
@@ -272,6 +316,11 @@ final class ExportCoordinator {
                     // Named as it is written, not before the encode: see `writeUniqueExport`.
                     try await Self.write(data, into: folder, base: base, ext: fmt.fileExtension)
                     exported += 1
+                } catch ImageError.lutUnavailable(let name) {
+                    // The file went missing mid-run. Every image after this one would fail the same
+                    // way, so stop here and say why, keeping what was already written.
+                    lutLost = name
+                    break
                 } catch {
                     failed += 1
                 }
@@ -288,7 +337,9 @@ final class ExportCoordinator {
             }
         }
 
-        let outcome = BatchOutcome(exported: exported, failed: failed, total: total, canceled: canceled)
+        let outcome = BatchOutcome(exported: exported, failed: failed, total: total, canceled: canceled,
+                                   lutUnavailable: lutLost)
+        if let lutLost { onError?(ImageError.lutUnavailable(lutLost).localizedDescription) }
         isExporting = false
         isBatchExporting = false
         isCancelingBatch = false
@@ -348,6 +399,9 @@ final class ExportCoordinator {
     /// The line shown when a batch finishes.
     nonisolated static func summary(for outcome: BatchOutcome, folder: URL) -> String {
         let destination = folder.lastPathComponent
+        if let name = outcome.lutUnavailable {
+            return "Stopped: the LUT “\(name)” can’t be read — exported \(outcome.exported) of \(outcome.total) to \(destination)"
+        }
         if outcome.canceled {
             let failures = outcome.failed == 0 ? "" : " (\(outcome.failed) failed)"
             return "Canceled — exported \(outcome.exported) of \(outcome.total)\(failures) to \(destination)"

@@ -35,7 +35,8 @@ enum RenderPipeline {
     /// returns the ungraded image. Resolution is the caller's job and the caller is the layer that can
     /// report it; blanking the preview on every render would turn a missing file into a broken app,
     /// and reporting it per render would mean reporting it sixty times a second. Validate at load and
-    /// report there (§7).
+    /// report there (§7). **An export does not take this fallback:** `RenderEngine.encode` refuses a
+    /// LUT it cannot apply before it gets here, and the action bar names it "Missing LUT".
     static func buildImage(
         source: ImageSource,
         document: EditDocument,
