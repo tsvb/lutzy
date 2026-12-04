@@ -45,6 +45,8 @@ struct PreviewView: View {
                 ProgressView()
                     .scaleEffect(1.5)
                     .progressViewStyle(.circular)
+            } else if let failed = viewModel.failedOpen {
+                failedState(failed)
             } else {
                 emptyState
             }
@@ -257,6 +259,27 @@ struct PreviewView: View {
                     }
                     .padding(20)
                 }
+            }
+        }
+    }
+
+    // MARK: - A file that could not be opened
+
+    /// In place of the image before it (B24): which file, and why. With a folder open, ←/→ step on
+    /// past it, as the hint says; on its own, Open… is the way on.
+    private func failedState(_ failed: AppViewModel.FailedOpen) -> some View {
+        ContentUnavailableView {
+            Label("Couldn’t open “\(failed.name)”", systemImage: "exclamationmark.triangle")
+        } description: {
+            VStack(spacing: 4) {
+                Text(failed.reason)
+                if viewModel.collection.isActive {
+                    Text("← → to move to another image")
+                }
+            }
+        } actions: {
+            if !viewModel.collection.isActive {
+                Button("Open…") { viewModel.openImageDialog() }
             }
         }
     }

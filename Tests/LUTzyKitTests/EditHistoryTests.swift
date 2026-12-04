@@ -260,20 +260,27 @@ final class EditHistoryTests: TempDirectoryTestCase {
         XCTAssertNil(viewModel.document.lut.lutID)
     }
 
-    /// A failed open leaves the image on screen — and with it, that image's develop and history.
-    /// The key is committed when an open succeeds, never when one is attempted.
-    func testAFailedOpenKeepsTheEditsWithTheImageOnScreen() async throws {
+    /// A failed open takes the previous image off the canvas (B24) — and files its develop and
+    /// history on the way, as a close does, so reopening it brings both back. Nothing is left
+    /// editable while the canvas shows the failure.
+    func testAFailedOpenFilesThePreviousImagesEdits() async throws {
         let viewModel = AppViewModel(engine: FakeRenderEngine())
-        try await open(try image("a.png"), in: viewModel)
+        let a = try image("a.png")
+        try await open(a, in: viewModel)
         setWhiteBalance(3200, in: viewModel)
 
         let broken = tempDirectory.appendingPathComponent("broken.png")
         try Data("not an image".utf8).write(to: broken)
         viewModel.openImage(url: broken)
-        try await waitUntil("the failed open to report") { viewModel.errorMessage != nil }
+        try await waitUntil("the failed open to show") { viewModel.failedOpen != nil }
 
-        XCTAssertEqual(viewModel.document.rawDevelop.neutralTemperature, 3200)
-        XCTAssertTrue(viewModel.canUndo, "A's history must still be reachable")
+        XCTAssertNil(viewModel.sourceImage)
+        XCTAssertFalse(viewModel.canUndo, "no image, so nothing to undo")
+        XCTAssertEqual(viewModel.document.rawDevelop, .neutral)
+
+        try await open(a, in: viewModel)
+        XCTAssertEqual(viewModel.document.rawDevelop.neutralTemperature, 3200, "A's develop comes back")
+        XCTAssertTrue(viewModel.canUndo, "and so does its history")
         viewModel.undo()
         XCTAssertEqual(viewModel.document.rawDevelop, .neutral)
     }

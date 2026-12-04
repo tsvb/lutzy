@@ -482,8 +482,10 @@ final class AppViewModel {
         //
         // Canceling belongs at the refresh site, not the load site, and `refreshCapabilities()`
         // already does it. On a successful open that runs in the same main-actor turn as the decode,
-        // so the behavior is unchanged; on a failed one the probe simply finishes and describes the
-        // image the user is still looking at, which is correct.
+        // so the behavior is unchanged. A *failed* open now takes the previous image off the canvas
+        // (B24) and cancels its probe with everything else that describes it, so nothing is left
+        // to strand; a load *superseded* before its decode lands still leaves the image on screen,
+        // and that image's probe must still finish — which is why this line stays out.
         //
         // At most one probe's *answer* is ever published — the superseded task's `Task.isCancelled`
         // guard discards it — but **two probe tasks can be alive at once**, and this comment claimed
@@ -516,17 +518,20 @@ final class AppViewModel {
 
             switch decoded {
             case .failure(let error):
-                self.isLoading = false
-                self.presentError("Error: \(error.localizedDescription)")
-                // The image on screen stays, so its renders must too. `cancelPreviewRenders()` above
-                // ran before anyone knew this decode would fail, and an edit whose render it cut
-                // short would otherwise never draw: the preview would sit one edit behind
-                // `document`, beside an image that never left. Same shape as B15, and the same
-                // rule: restart what describes the image still displayed.
-                self.scheduleOriginalPreview()
-                self.schedulePreview()
+                // **The canvas says so, in place of the previous image** (B24, decided 12/2026). It
+                // used to keep that image on screen, beside a browser highlighting the file that
+                // failed, so ⌘S exported an image other than the one selected. The previous image is
+                // unloaded as a close would — its edits filed, everything describing it stopped —
+                // and the folder and the highlight stay, so ←/→ step on past a broken file.
+                //
+                // No alert: the canvas is the message, and a modal alert per broken file would stop
+                // ←/→ at every one of them.
+                self.unloadImage()
+                self.failedOpen = FailedOpen(name: name, reason: FailedOpen.reason(for: error, url: url))
+                self.statusMessage = "Couldn’t open \(name)"
 
             case .success(let ci):
+                self.failedOpen = nil
                 // An edit, resize or pan made while this file was decoding started a loop on the
                 // *previous* image. Left running, the new image would wait for that frame, which
                 // would then be published as though it were current. Cancel it before the source
@@ -759,6 +764,19 @@ final class AppViewModel {
         loadTask = nil
         dropTask?.cancel()
         dropTask = nil
+        unloadImage()
+        failedOpen = nil
+
+        collection.close()
+        isSourceBrowserPresented = false
+        statusMessage = Self.emptyStatus
+    }
+
+    /// Take the image off the canvas: everything that renders, describes or edits it, stopped and
+    /// cleared, with its edits filed for the session. Shared by `closeImage()` and a failed open
+    /// (B24), which differ in what happens around it — a close also lets go of the source folder;
+    /// a failed open keeps the folder and shows what could not be opened.
+    private func unloadImage() {
         cancelPreviewRenders()
         capabilitiesTask?.cancel()
         capabilitiesTask = nil
@@ -790,17 +808,37 @@ final class AppViewModel {
         isShowingOriginal = false
         isLoading = false
         zoom = .fit
-
-        collection.close()
-        isSourceBrowserPresented = false
         // Its toggle is disabled with nothing open, so an inspector left up would be stranded
         // showing the develop and adjust controls of an image that is gone.
         isInspectorPresented = false
-        statusMessage = Self.emptyStatus
 
         // Let the engine drop what it decoded for the image, rather than hold it until the next one.
         Task { [engine] in await engine.releaseImage() }
     }
+
+    /// A file that could not be opened, shown on the canvas in place of an image (B24).
+    struct FailedOpen: Equatable {
+        let name: String
+        let reason: String
+
+        /// Why, in a sentence that does not repeat the name the canvas already shows. The decoder
+        /// only ever says "Cannot load ‹name›", so the one distinction worth drawing is made here:
+        /// a file that has gone, against one that is there and does not decode.
+        static func reason(for error: Error, url: URL?) -> String {
+            if let url, !FileManager.default.fileExists(atPath: url.path) {
+                return "The file is no longer there — it may have been moved or deleted."
+            }
+            if case ImageError.cannotLoad = error {
+                return "It isn’t an image LUTzy can read, or the file is damaged."
+            }
+            return error.localizedDescription
+        }
+    }
+
+    /// The last open that failed, while nothing has opened since. The canvas shows it instead of
+    /// the image before it — which used to stay on screen beside a browser highlighting the broken
+    /// file, so ⌘S exported a different image from the one selected.
+    private(set) var failedOpen: FailedOpen?
 
     /// The status line of a window with nothing open.
     static let emptyStatus = "Open an image to get started"

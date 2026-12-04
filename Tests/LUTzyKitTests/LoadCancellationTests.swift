@@ -38,20 +38,15 @@ final class LoadCancellationTests: TempDirectoryTestCase {
         return url
     }
 
-    /// **The mechanism, on CI.**
+    /// **A failed open takes the previous image's probe with it** (B24).
     ///
-    /// No RAW is needed to pin the cancellation rule itself: `refreshCapabilities()` probes for any
-    /// source, and the fake answers for any source. What a RAW is needed for is the *consequence* —
-    /// `developPanelState` reaching `.probing` — which the DNG-gated test below covers.
-    ///
-    /// Reading it: the probe is parked with the first image open, then a second open fails on top of
-    /// it. Before the fix, `load()` canceled the parked probe, `releaseProbe()` resumed a task whose
-    /// `Task.isCancelled` guard then discarded the answer, and `rawCapabilities` stayed `nil` forever
-    /// with nothing left to set it.
-    func testAFailedOpenDoesNotCancelTheInFlightCapabilityProbe() async throws {
-        let caps = RAWCapabilities.distinctivelySeeded
+    /// B15 was a failed open that canceled the probe for the image it left on screen, stranding the
+    /// Develop panel on "probing". Since B24 a failed open takes that image off the canvas, so the
+    /// probe describes nothing on screen and must be dropped with everything else: its answer may
+    /// not land later on an empty canvas. No RAW is needed — the fake probes any source.
+    func testAFailedOpenTakesThePreviousImagesProbeWithIt() async throws {
         let fake = FakeRenderEngine()
-        await fake.setStubbedCapabilities(caps)
+        await fake.setStubbedCapabilities(.distinctivelySeeded)
         await fake.gateProbe()
         let viewModel = AppViewModel(engine: fake)
 
@@ -59,24 +54,15 @@ final class LoadCancellationTests: TempDirectoryTestCase {
         viewModel.openImage(url: good)
         try await waitUntil("the first image to load") { viewModel.sourceImage != nil }
         try await waitUntil("the probe to park") { await fake.capabilityProbeCount == 1 }
-        XCTAssertNil(viewModel.rawCapabilities, "precondition: the probe has not answered yet")
 
-        // The second open fails. Nothing about the first image has left the screen.
         viewModel.openImage(url: try writeUndecodableFile(named: "broken.png"))
-        try await waitUntil("the failed open to report") { viewModel.errorMessage != nil }
-        XCTAssertNotNil(viewModel.sourceImage, "the undecodable file must not replace what is shown")
+        try await waitUntil("the failed open to show") { viewModel.failedOpen != nil }
+        XCTAssertNil(viewModel.sourceImage, "the failed open replaces what is shown")
 
         await fake.releaseProbe()
-
-        try await waitUntil("the probe to answer anyway") { viewModel.rawCapabilities != nil }
-        XCTAssertEqual(
-            viewModel.rawCapabilities, caps,
-            """
-            The probe for the image still on screen was canceled by an unrelated failed open and \
-            never restarted — only the .success branch calls refreshCapabilities(). On a RAW this \
-            strands developPanelState on .probing indefinitely (B15).
-            """
-        )
+        try await waitUntil("the probe to finish") { await fake.parkedProbeCount == 0 }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertNil(viewModel.rawCapabilities, "the first image's probe answered onto an empty canvas")
     }
 
     /// A *successful* open must still supersede the previous probe — the fix must not turn a stale
@@ -148,17 +134,16 @@ final class LoadCancellationTests: TempDirectoryTestCase {
         XCTAssertEqual(viewModel.developPanelState, .probing, "precondition: parked mid-probe")
 
         viewModel.openImage(url: try writeUndecodableFile(named: "broken.dng"))
-        try await waitUntil("the failed open to report") { viewModel.errorMessage != nil }
+        try await waitUntil("the failed open to show") { viewModel.failedOpen != nil }
 
-        XCTAssertTrue(viewModel.sourceIsRAW, "the RAW is still the open image")
+        // Since B24 the RAW leaves the canvas with its probe, so there is nothing left to probe.
+        XCTAssertFalse(viewModel.sourceIsRAW, "the failed open replaced the RAW")
+        XCTAssertNotEqual(viewModel.developPanelState, .probing,
+                          "the panel must not spin on \"Reading the decoder's develop controls…\" (B15)")
         await fake.releaseProbe()
-
-        try await waitUntil("the panel to leave .probing") { viewModel.developPanelState != .probing }
-        XCTAssertEqual(
-            viewModel.developPanelState, .ready(caps),
-            "the panel spins on \"Reading the decoder's develop controls…\" forever, beside a RAW "
-                + "that is still on screen, recoverable only by opening another image (B15)"
-        )
+        try await waitUntil("the probe to finish") { await fake.parkedProbeCount == 0 }
+        XCTAssertNotEqual(viewModel.developPanelState, .probing)
+        XCTAssertNil(viewModel.rawCapabilities)
     }
 
     /// The metadata half of B15, pinned as source text.
