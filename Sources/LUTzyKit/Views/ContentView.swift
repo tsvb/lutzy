@@ -26,7 +26,7 @@ public struct ContentView: View {
     public var body: some View {
         mainContent
             .navigationTitle(viewModel.sourceName.isEmpty ? "LUTzy" : viewModel.sourceName)
-            .navigationSubtitle(viewModel.selectedLUT?.name ?? "")
+            .navigationSubtitle(viewModel.windowSubtitle)
             .toolbarTitleDisplayMode(.inline)
             .toolbar(id: "main") {
                 toolbarContent

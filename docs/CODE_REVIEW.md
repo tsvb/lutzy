@@ -841,9 +841,25 @@ All asks once before its first image, and a file that goes missing mid-run stops
 written kept. The action bar says "Missing LUT" when the **screen** engine cannot apply the selected
 LUT, so an ungraded preview never sits under a LUT's name. `MissingLUTExportTests`.
 
-**Still assuming the LUT applied**, and left for now: the window subtitle (the LUT's name), the
+~~**Still assuming the LUT applied**, and left for now: the window subtitle (the LUT's name), the
 histogram caption ("Graded") and the A/B gate (`isComparisonAvailable`) read the document, not
-whether the LUT could be applied, so with an unreadable LUT they describe a grade that is not there.
+whether the LUT could be applied, so with an unreadable LUT they describe a grade that is not there.~~
+**[fixed]** (12/2026), with the split view's right-hand caption, which had the same defect: all four
+read `AppViewModel.lutIsApplied` — set, above zero, resolved, and applicable by the screen engine.
+An unreadable or unresolved LUT now offers no comparison of identical halves, captions an
+adjustment as "Adjusted", and the subtitle says "Missing LUT", as the action bar does.
+`LUTAppliedTests`.
+
+### B31 — One crash opening the inspector, not reproduced · Unknown · [open]
+
+Seen once (12/2026) while driving the app from the shell: with `test.jpg` open, ⌘I opened the
+inspector and AppKit threw — *"The window has been marked as needing another Update Constraints in
+Window pass, but it has already had more Update Constraints in Window passes than there are views
+in the window"* — from `NSHostingView` size-constraint updates (a SwiftUI layout feedback loop).
+At the time, an AppleScript walk was reading the position and size of every element in the window,
+which forces layout. Eight further attempts, with and without that walk, did not reproduce it.
+Recorded so a second sighting has somewhere to go; if it recurs, note what was open and whether
+anything (VoiceOver, an accessibility tool) was reading the window.
 
 ---
 

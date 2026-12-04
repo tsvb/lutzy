@@ -197,7 +197,7 @@ struct PreviewView: View {
                 panelView(
                     image: viewModel.previewNSImage,
                     rect: viewModel.previewImageRect,
-                    label: viewModel.selectedLUT?.name ?? "Adjusted",
+                    label: viewModel.gradedPanelCaption,
                     labelSide: .trailing,
                     width: geo.size.width / 2
                 )
