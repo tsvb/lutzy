@@ -176,8 +176,35 @@ final class AppViewModel {
     /// paragraph above — it stays correct even if the sparse invariant is ever violated, which matters
     /// once Step 11's undo path can restore a document that arrived by decoding rather than by a
     /// slider write.
+    ///
+    /// **The LUT half is `lutIsApplied`, not `!document.lut.isIdentity`** (B30's follow-up). A LUT
+    /// the library no longer resolves, or one whose file can no longer be read, is set in the document
+    /// but rendered as no LUT, so the gate used to open a split view of two identical halves.
     var isComparisonAvailable: Bool {
-        !document.adjustments.allSatisfy(\.isIdentity) || !document.lut.isIdentity
+        !document.adjustments.allSatisfy(\.isIdentity) || lutIsApplied
+    }
+
+    /// Whether the document's LUT is actually in the picture: set, above zero strength, resolved,
+    /// and one the screen engine can apply (`isLUTUnreadable`). What the comparison gate, the
+    /// histogram caption, the split view's caption and the window subtitle describe — each used to
+    /// read the document alone, and so described a grade that was not there when the LUT's file had
+    /// gone.
+    var lutIsApplied: Bool {
+        !document.lut.isIdentity && selectedLUT != nil && !isLUTUnreadable
+    }
+
+    /// The split view's right-hand caption: the LUT's name when it is applied, "Adjusted" otherwise.
+    var gradedPanelCaption: String {
+        lutIsApplied ? (selectedLUT?.name ?? "Adjusted") : "Adjusted"
+    }
+
+    /// The window subtitle: the LUT's name, nothing with no LUT set, or "Missing LUT" for one that
+    /// is set but not resolved or not readable — matching the action bar. A LUT at zero strength
+    /// keeps its name: it is resolved and selected, just not contributing.
+    var windowSubtitle: String {
+        guard document.lut.lutID != nil else { return "" }
+        if let lut = selectedLUT, !isLUTUnreadable { return lut.name }
+        return "Missing LUT"
     }
 
     /// What the histogram is a histogram **of** — the label above it in the Info panel.
@@ -207,7 +234,7 @@ final class AppViewModel {
 
     var histogramSource: HistogramSource {
         if isShowingOriginal || !isComparisonAvailable { return .original }
-        return document.lut.isIdentity ? .adjusted : .graded
+        return lutIsApplied ? .graded : .adjusted
     }
 
     var previewNSImage: NSImage?
