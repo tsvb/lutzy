@@ -813,6 +813,26 @@ The summary followed in the same main-actor turn, so the overwrite was never dra
 stream said the batch was carrying on. Progress is no longer reported once a cancel is pending.
 `ExportCoordinatorTests.testAPendingCancelIsNotOverwrittenByProgress`.
 
+### B30 — Export wrote an ungraded image when the LUT's file was gone · Medium · [fixed]
+
+The pipeline renders a LUT it cannot apply as no LUT — right for a preview drawn sixty times a
+second. Export took the same fallback: with the selected LUT's `.cube` moved, deleted, or changed
+since the scan (or a reference the library no longer resolved), it wrote the image **ungraded,
+still named after the LUT, and reported success**. Decided (12/2026): refuse, and say why.
+
+**Fix.** `RenderEngine.encode` refuses a LUT it cannot apply (`ImageError.lutUnavailable`), before
+anything is developed, asking the same filter cache the render would use — so a filter cached
+before the file went still exports graded, and the refusal and the render cannot disagree. A LUT at
+zero strength, or none, is never refused. `ExportCoordinator.lutRefusal` asks the export engine
+before either panel opens, so nobody picks a destination for an export that cannot happen; Export
+All asks once before its first image, and a file that goes missing mid-run stops it with what was
+written kept. The action bar says "Missing LUT" when the **screen** engine cannot apply the selected
+LUT, so an ungraded preview never sits under a LUT's name. `MissingLUTExportTests`.
+
+**Still assuming the LUT applied**, and left for now: the window subtitle (the LUT's name), the
+histogram caption ("Graded") and the A/B gate (`isComparisonAvailable`) read the document, not
+whether the LUT could be applied, so with an unreadable LUT they describe a grade that is not there.
+
 ---
 
 ## 5. Suggested order for the follow-up work

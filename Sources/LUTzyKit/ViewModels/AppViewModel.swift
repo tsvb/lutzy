@@ -312,6 +312,19 @@ final class AppViewModel {
 
     /// The graded preview's render loop, while one is running. See `schedulePreview`.
     @ObservationIgnored private var previewTask: Task<Void, Never>?
+    /// The question behind `isLUTUnreadable`, asked when the preview settles.
+    @ObservationIgnored private var lutCheckTask: Task<Void, Never>?
+
+    /// Whether the LUT on screen resolves but cannot be applied — its file moved, deleted, or changed
+    /// since the scan — so the preview is quietly ungraded (B30). The action bar then says
+    /// "Missing LUT" rather than the LUT's name. The **screen** engine's answer, so it matches the
+    /// picture: a filter cached before the file went keeps rendering, and this stays `false`.
+    /// Export asks its own engine at the time (`ExportCoordinator.lutRefusal`), never this flag.
+    ///
+    /// Tied to the LUT it was found for, so picking another LUT never shows the last one's verdict
+    /// while its own is still being asked.
+    var isLUTUnreadable: Bool { unreadableLUTID != nil && unreadableLUTID == document.lut.lutID }
+    private var unreadableLUTID: LUTID?
     /// Bumped by every `schedulePreview()`. The loop renders until the generation it drew is the
     /// current one, which is how an edit made mid-render gets drawn without queueing a render per edit.
     @ObservationIgnored private var previewGeneration = 0
@@ -807,12 +820,15 @@ final class AppViewModel {
 
     // MARK: - The action bar
 
-    /// What the action bar calls the look's LUT: its name, "No LUT", or — for a reference whose
-    /// file has gone — "Missing LUT", so the ✕ beside it still has something to remove.
+    /// What the action bar calls the look's LUT: its name, "No LUT", or "Missing LUT" — for a
+    /// reference the library no longer resolves, or one whose file can no longer be read
+    /// (`isLUTUnreadable`) — so the ✕ beside it still has something to remove, and an ungraded
+    /// preview never sits under a LUT's name.
     var lutBarTitle: String {
+        if document.lut.lutID == nil { return "No LUT" }
         // Underscores read as spaces, as in the sidebar's rows; the name itself is untouched.
-        if let lut = selectedLUT { return lut.name.replacingOccurrences(of: "_", with: " ") }
-        return document.lut.lutID == nil ? "No LUT" : "Missing LUT"
+        if let lut = selectedLUT, !isLUTUnreadable { return lut.name.replacingOccurrences(of: "_", with: " ") }
+        return "Missing LUT"
     }
 
     /// The bar's ✕. Keyed on the reference, not on `selectedLUT`: a LUT whose file was deleted
@@ -1213,6 +1229,27 @@ final class AppViewModel {
         }
         previewTask = nil
         updateHistogram()
+        checkLUTIsReadable()
+    }
+
+    /// Ask the screen engine whether the LUT on screen can be applied. Once per settled preview
+    /// rather than per frame: a cached filter answers at once, but the question is still a hop
+    /// onto the actor every frame of a drag would have to wait behind.
+    private func checkLUTIsReadable() {
+        lutCheckTask?.cancel()
+        let settings = document.lut
+        guard !settings.isIdentity, let lut = selectedLUT else {
+            // No LUT, one at zero strength (contributing nothing), or a reference that does not
+            // resolve at all — which `lutBarTitle` already calls missing.
+            unreadableLUTID = nil
+            return
+        }
+        lutCheckTask = Task { [engine] in
+            let applies = await engine.canApplyLUT(lut, space: .current)
+            // A different LUT selected while this ran gets its own answer.
+            guard !Task.isCancelled, self.document.lut.lutID == settings.lutID else { return }
+            self.unreadableLUTID = applies ? nil : settings.lutID
+        }
     }
 
     /// Rasterize the comparison baseline for the side-by-side left panel. Only needs to re-run when

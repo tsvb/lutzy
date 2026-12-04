@@ -119,6 +119,9 @@ actor FakeRenderEngine: RenderEngining {
             await withCheckedContinuation { parkedEncodes.append($0) }
         }
         if shouldFailEncode { throw ImageError.exportFailed }
+        if let after = lutGoesMissingAfter, encodeRequests.count > after {
+            throw ImageError.lutUnavailable(lut?.name ?? "?")
+        }
         return Data("fake-\(format.rawValue)".utf8)
     }
 
@@ -148,6 +151,10 @@ actor FakeRenderEngine: RenderEngining {
     private(set) var invalidateCount = 0
 
     func invalidateLUTCache() { invalidateCount += 1 }
+
+    /// The real question, asked of the file: whether a cube filter for `lut` builds. The fake keeps
+    /// no filter cache, so this is what a cold real engine would answer.
+    func canApplyLUT(_ lut: CubeLUT, space: WorkingSpace) -> Bool { lut.makeFilter(space: space) != nil }
 
     /// How many times the view model let go of the image (Close Image).
     private(set) var releaseImageCount = 0
@@ -278,6 +285,11 @@ actor FakeRenderEngine: RenderEngining {
     func setStubbedCapabilities(_ value: RAWCapabilities?) { stubbedCapabilities = value }
 
     func setShouldFailEncode(_ value: Bool) { shouldFailEncode = value }
+
+    /// Encodes after the first `n` throw `.lutUnavailable`, as the real engine's do once the LUT's
+    /// file is gone — a file deleted partway through an Export All.
+    private var lutGoesMissingAfter: Int?
+    func makeLUTGoMissing(afterEncodes n: Int) { lutGoesMissingAfter = n }
 
     /// A 2×2 opaque image — enough to be a real `CGImage`, cheap enough to make per call.
     static func solidImage() -> CGImage? {

@@ -146,12 +146,18 @@ enum ImageError: LocalizedError, Sendable {
     case cannotLoad(String)
     case processingFailed
     case exportFailed
+    /// An export asked for a LUT it cannot apply: the file behind it was moved, deleted, or changed
+    /// into something that no longer reads as this LUT. Carries the LUT's name.
+    case lutUnavailable(String)
 
     var errorDescription: String? {
         switch self {
         case .cannotLoad(let name): return "Cannot load \(name)"
         case .processingFailed: return "Image processing failed"
         case .exportFailed: return "Export failed"
+        case .lutUnavailable(let name):
+            return "The LUT “\(name)” can’t be read: its .cube file was moved, deleted or changed. "
+                + "Nothing was exported. Choose another LUT, or remove it with ⌫, and export again."
         }
     }
 }
