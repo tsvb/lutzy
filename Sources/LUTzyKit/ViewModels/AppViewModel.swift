@@ -743,8 +743,10 @@ final class AppViewModel {
 
     // MARK: - Closing the image
 
-    /// Whether there is an image to close: one on screen, one loading, or a folder open.
-    var canCloseImage: Bool { sourceImage != nil || isLoading || collection.isActive }
+    /// Whether there is an image to close: one on screen, one loading, a folder open, or a file that
+    /// failed to open on the canvas (B24) — with no image the action bar is hidden, so File ▸ Close
+    /// Image is the way back to the plain empty state.
+    var canCloseImage: Bool { sourceImage != nil || isLoading || collection.isActive || failedOpen != nil }
 
     /// Return the window to its empty "open an image" state. With a source folder open, the folder
     /// closes too, and is forgotten — see `ImageCollection.close()`.
