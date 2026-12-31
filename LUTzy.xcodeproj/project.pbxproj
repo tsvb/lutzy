@@ -194,7 +194,7 @@
 				INFOPLIST_KEY_NSHumanReadableCopyright = "MIT License.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "LUTzy imports photos you choose so a LUT can be applied to them.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MARKETING_VERSION = 0.1.3;
+				MARKETING_VERSION = 0.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.timvbs.LUTzy;
 				PRODUCT_MODULE_NAME = LUTzyApp;
 				PRODUCT_NAME = LUTzy;
@@ -221,7 +221,7 @@
 				INFOPLIST_KEY_NSHumanReadableCopyright = "MIT License.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "LUTzy imports photos you choose so a LUT can be applied to them.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MARKETING_VERSION = 0.1.3;
+				MARKETING_VERSION = 0.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.timvbs.LUTzy;
 				PRODUCT_MODULE_NAME = LUTzyApp;
 				PRODUCT_NAME = LUTzy;
