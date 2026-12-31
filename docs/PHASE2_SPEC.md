@@ -266,8 +266,8 @@ stays an immutable `Sendable` value.
   (a knob moves both paths), not byte equality.
 - **Derive baseline immunity.** `RecipeExtractor` must never receive `document.rawDevelop`. Enforced by
   `DeriveBaselineImmunityTests`, which reads the source: it pins derive's parameter labels to exactly
-  `{rawURL, jpgURL, options, progress, isCancelled}`, and pins `RecipeExtractor.swift` and
-  `DeriveCoordinator.swift` to naming neither `EditDocument` nor `RAWDevelopSettings` nor `rawDevelop`.
+  `{pairs, options, progress, isCancelled}` and a pair's fields to its two URLs, and pins
+  `RecipeExtractor.swift` and `DeriveCoordinator.swift` to naming neither `EditDocument` nor `RAWDevelopSettings` nor `rawDevelop`.
   There is no import to omit — `EditDocument` is the same module — so the construction half is a
   convention, and that test is what holds it. It reads text because a *defaulted* develop parameter has
   no runtime trace: `.neutral` renders byte-identically to `ImageDecoder.developRAWNeutral`, so the
@@ -507,7 +507,8 @@ the next frame. `ImageProcessor.histogram` is gone; the tally is now a pure
    11000…−37000, and negative Kelvin is not a color.
 8. **Edit persistence across launches.** `EditDocument` is `Codable` to enable it; v1 in-memory only. **Confirmed at Step 11: session only for now.** Persisting `EditDocumentStore` later would need §4.3's answer for derived LUT IDs, which dangle across launches.
 9. **RAW fixtures in CI.** Derive-invariance and RAW-parity tests need a license-clean small `.dng`+`.jpg`
-   pair, else `XCTSkip`. Everything else in the suite generates its fixtures.
+   pair, else `XCTSkip`. Everything else in the suite generates its fixtures, including the DNGs that
+   `DeriveEndToEndTests` runs derive on; those are linear RGB, so they answer nothing about a camera's.
 
 ---
 

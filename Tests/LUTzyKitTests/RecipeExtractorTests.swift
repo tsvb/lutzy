@@ -174,6 +174,44 @@ final class RecipeExtractorTests: XCTestCase {
         })
     }
 
+    /// Pooling adds up every total, in the report's as well as the cube's: one left out would skew
+    /// only derives from several pairs, and only slightly.
+    func testAddingStatsSumsEveryTotal() {
+        func stats(_ n: Int) -> RecipeExtractor.SampleStats {
+            var s = RecipeExtractor.SampleStats(cubeSize: 2)
+            let f = Float(n), d = Double(n)
+            s.changeSums[3] = SIMD3(f, 2 * f, 3 * f)
+            s.counts[3] = Int32(4 * n)
+            s.sampleCount = 5 * n
+            (s.jpgChromaSum, s.rawChromaSum, s.jpgHFEnergy, s.rawHFEnergy) = (6 * d, 7 * d, 8 * d, 9 * d)
+            (s.toneSumIn[1], s.toneSumR[1], s.toneSumG[1], s.toneSumB[1]) = (10 * f, 11 * f, 12 * f, 13 * f)
+            s.toneCounts[1] = 14 * n
+            return s
+        }
+        var sum = stats(1)
+        sum.add(stats(2))
+        // Every field, by name, so one added later has to be summed too.
+        for (actual, expected) in zip(Mirror(reflecting: sum).children, Mirror(reflecting: stats(3)).children) {
+            XCTAssertEqual("\(actual.value)", "\(expected.value)", actual.label ?? "")
+        }
+    }
+
+    // MARK: - The report
+
+    /// The report speaks for every pair, so it shows only the camera settings they all share.
+    func testCameraInfoKeepsOnlyWhatThePairsAgreeOn() {
+        func info(model: String, contrast: String?) -> RecipeReport.CameraInfo {
+            .init(make: "LEICA", model: model, software: "1.0", exifContrast: contrast,
+                  exifSaturation: "Normal", exifSharpness: nil, exifWhiteBalance: "Auto",
+                  exifCustomRendered: nil)
+        }
+        let a = info(model: "Q3", contrast: "Hard")
+        XCTAssertEqual(a.shared(with: a), a)
+        XCTAssertEqual(a.shared(with: info(model: "Q3", contrast: "Soft")), info(model: "Q3", contrast: nil))
+        XCTAssertEqual(a.shared(with: info(model: "Q3", contrast: nil)), info(model: "Q3", contrast: nil))
+        XCTAssertEqual(a.shared(with: info(model: "SL3", contrast: "Hard")), info(model: "", contrast: "Hard"))
+    }
+
     /// Fit a cube to a synthetic pair: a gray-to-color ramp that stops at 200, so a look can lift it
     /// without clipping, and the same ramp put through `look`.
     private func fitCube(size: Int, iterations: Int, look: (UInt8) -> UInt8) -> [SIMD3<Float>] {
@@ -260,12 +298,14 @@ final class RecipeExtractorTests: XCTestCase {
 
     // MARK: - Errors
 
-    func testGeometryMismatchErrorNamesBothSizes() throws {
+    func testGeometryMismatchErrorNamesTheFilesAndBothSizes() throws {
         let error = RecipeExtractor.ExtractorError.geometryMismatch(
+            .init(rawURL: URL(fileURLWithPath: "/a/L1.DNG"), jpgURL: URL(fileURLWithPath: "/a/L1.JPG")),
             raw: CGSize(width: 4928, height: 3288),
             jpg: CGSize(width: 533, height: 800)
         )
         let message = try XCTUnwrap(error.errorDescription)
+        XCTAssertTrue(message.contains("L1.DNG and L1.JPG"), "should say which pair: \(message)")
         XCTAssertTrue(message.contains("4928×3288"), "should name the RAW size: \(message)")
         XCTAssertTrue(message.contains("533×800"), "should name the JPG size: \(message)")
     }

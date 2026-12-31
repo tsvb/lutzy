@@ -61,15 +61,14 @@ final class DeriveCoordinator {
     /// Runs the extraction. `RecipeExtractor.derive` in the app; a test substitutes one it can hold
     /// open, which is the only way to land a cancel *after* the extractor's last cancellation check.
     typealias Extraction = @Sendable (
-        _ rawURL: URL, _ jpgURL: URL, _ options: RecipeExtractor.Options,
+        _ pairs: [RecipeExtractor.Pair], _ options: RecipeExtractor.Options,
         _ progress: @escaping @Sendable (Double, String) -> Void,
         _ isCancelled: @escaping @Sendable () -> Bool
     ) throws -> RecipeExtractor.Result
 
-    @ObservationIgnored var extract: Extraction = { rawURL, jpgURL, options, progress, isCancelled in
+    @ObservationIgnored var extract: Extraction = { pairs, options, progress, isCancelled in
         try RecipeExtractor.derive(
-            rawURL: rawURL, jpgURL: jpgURL, options: options,
-            progress: progress, isCancelled: isCancelled
+            pairs: pairs, options: options, progress: progress, isCancelled: isCancelled
         )
     }
 
@@ -116,10 +115,11 @@ final class DeriveCoordinator {
 
     // MARK: - Deriving
 
-    /// Name given to the derived cube, and to its scratch file. Pure and
-    /// `nonisolated` — the extraction task needs it off the main actor.
-    nonisolated static func derivedName(forJPG jpgURL: URL, size: Int) -> String {
-        jpgURL.deletingPathExtension().lastPathComponent + "_recipe_\(size)_Rec709"
+    /// Name given to the derived cube, and to its scratch file: the first pair's JPG, and how many
+    /// more there were. Pure and `nonisolated` — the extraction task needs it off the main actor.
+    nonisolated static func derivedName(forJPG jpgURL: URL, pairCount: Int = 1, size: Int) -> String {
+        let more = pairCount > 1 ? "_and_\(pairCount - 1)_more" : ""
+        return jpgURL.deletingPathExtension().lastPathComponent + more + "_recipe_\(size)_Rec709"
     }
 
     /// Build the `CubeLUT` for a completed derive.
@@ -143,10 +143,10 @@ final class DeriveCoordinator {
         CubeLUT(cube: cube, size: size, name: name, category: "Derived")
     }
 
-    /// Derive a LUT from a (RAW, JPG) pair. The result lives in `derivedLUT`
+    /// Derive one LUT from all of `pairs`. The result lives in `derivedLUT`
     /// and `report` until the user explicitly saves it.
-    func derive(rawURL: URL, jpgURL: URL) {
-        guard !isDeriving else { return }
+    func derive(pairs: [RecipeExtractor.Pair]) {
+        guard !isDeriving, let first = pairs.first else { return }
         isDeriving = true
         progress = 0
         stage = "Starting…"
@@ -168,8 +168,7 @@ final class DeriveCoordinator {
         task = Task.detached {
             do {
                 let result = try extract(
-                    rawURL,
-                    jpgURL,
+                    pairs,
                     options,
                     { progress, stage in
                         Task { @MainActor in
@@ -181,7 +180,9 @@ final class DeriveCoordinator {
                     { Task.isCancelled }
                 )
 
-                let name = Self.derivedName(forJPG: jpgURL, size: result.size)
+                let name = Self.derivedName(
+                    forJPG: first.jpgURL, pairCount: pairs.count, size: result.size
+                )
                 let scratch = try Self.makeScratchURL(name: name)
                 try CubeLUT.write(cube: result.cube, size: result.size, title: name, to: scratch)
 

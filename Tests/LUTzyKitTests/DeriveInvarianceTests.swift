@@ -16,8 +16,8 @@ import simd
 ///
 /// **These tests skip in CI, and that is not a hedge — it is the arrangement.** A license-clean DNG
 /// small enough to commit does not exist, `realworldtest/` is gitignored, and `Fixtures.localRAWURL`
-/// returns `nil` on a runner. Read the suite's green tick on CI as saying nothing whatsoever about
-/// derive; the coverage here is local-only. See `docs/PHASE2_SPEC.md` §8.9.
+/// returns `nil` on a runner. Read the suite's green tick on CI as saying nothing about derive on a
+/// *camera's* files; `DeriveEndToEndTests` covers it on generated ones. See `docs/PHASE2_SPEC.md` §8.9.
 final class DeriveInvarianceTests: XCTestCase {
 
     /// One derive, shared by every test here.
@@ -43,7 +43,7 @@ final class DeriveInvarianceTests: XCTestCase {
     private static let outcome: Outcome = {
         guard let pair = Fixtures.localRAWJPGPair else { return .unavailable }
         do {
-            let result = try RecipeExtractor.derive(rawURL: pair.raw, jpgURL: pair.jpg)
+            let result = try RecipeExtractor.derive(pairs: [.init(rawURL: pair.raw, jpgURL: pair.jpg)])
             let name = DeriveCoordinator.derivedName(forJPG: pair.jpg, size: result.size)
             return .ready(Fixture(
                 lut: DeriveCoordinator.makeDerivedLUT(

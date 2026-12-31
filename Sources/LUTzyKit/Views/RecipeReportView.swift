@@ -30,7 +30,7 @@ struct RecipeReportView: View {
                         Text(coverageText)
                     }
                     LabeledContent("Samples") {
-                        Text(shortCount(report.sampleCount))
+                        Text(samplesText)
                     }
                     LabeledContent("Alignment") {
                         Text(alignmentText)
@@ -125,10 +125,18 @@ struct RecipeReportView: View {
         return String(format: "%.0f%%, %@ the 30%% floor", report.cubeCoveragePercent, side)
     }
 
-    /// A shift of (0, 0) is the common case and reads better as a word than as coordinates.
+    private var samplesText: String {
+        let samples = shortCount(report.sampleCount)
+        return report.pairCount == 1 ? samples : "\(samples) from \(report.pairCount) pairs"
+    }
+
+    /// A shift of (0, 0) is the common case and reads better as a word than as coordinates. The
+    /// report carries the largest shift of its pairs, so with several it is an upper bound.
     private var alignmentText: String {
         let (dx, dy) = report.alignmentShift
-        return dx == 0 && dy == 0 ? "Aligned" : "\(dx > 0 ? "+" : "")\(dx), \(dy > 0 ? "+" : "")\(dy)"
+        guard dx != 0 || dy != 0 else { return "Aligned" }
+        let shift = "\(dx > 0 ? "+" : "")\(dx), \(dy > 0 ? "+" : "")\(dy)"
+        return report.pairCount == 1 ? shift : "Up to \(shift)"
     }
 
     private func shortCount(_ n: Int) -> String {

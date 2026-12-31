@@ -2,7 +2,7 @@
 
 # LUTzy
 
-A macOS app that applies `.cube` LUTs to RAW and other images. It can also build a LUT from a RAW + JPEG pair.
+A macOS app that applies `.cube` LUTs to RAW and other images. It can also build a LUT from RAW + JPEG pairs.
 
 SwiftUI and Core Image, no third-party packages. macOS 26 to run, [Xcode 27 to compile](#build).
 
@@ -29,20 +29,22 @@ A 3D LUT is a table with a color at every lattice point. The photo's colors are 
 
 ## Derive LUT from JPG
 
-<kbd>⌘D</kbd> — File ▸ Derive LUT from JPG…. Pick the RAW, pick the JPEG, hit Derive.
+<kbd>⌘D</kbd> — File ▸ Derive LUT from JPG…. Add one or more RAW + JPEG pairs, hit Derive. Drop or choose any number of files at once; those with the same name are paired. To pair files whose names differ, put one in the other's row.
 
-The JPEG is treated as a look (the manufacturer's color science, or whatever picture profile was on). LUTzy writes the difference against a neutral RAW develop. Same frame required — aspect within 1%. Pixel size can differ.
+The JPEG is treated as a look (the manufacturer's color science, or whatever picture profile was on). LUTzy writes the difference against a neutral RAW develop. The two files of a pair must be the same frame — aspect within 1%. Pixel size can differ.
+
+One photo holds few of the colors the next one will, so more pairs make a LUT that travels better. Three to five photos with different colors get most of the benefit. They all have to carry the same look: a frame shot with another picture profile pulls the LUT toward an average of the two.
 
 <img src="docs/images/derive.svg" width="720" alt="RAW is developed with neutral settings and the JPEG decoded; the pair is aligned, edges masked, sampled, and filled into a cube (17, 33 or 65 per side; 33 by default) that is written as a .cube file and a report.">
 
 The result previews on the current image and stays in memory until **Save to LUT Folder…**.
 
-The report is a tone curve (R/G/B vs identity) plus saturation, sharpening, coverage, samples, alignment, and camera EXIF. Sharpening is measured, not applied — a cube can't sharpen, and there isn't a second stage that does.
+The report is a tone curve (R/G/B vs identity) plus saturation, sharpening, coverage, samples, alignment, and the camera EXIF the pairs share. Sharpening is measured, not applied — a cube can't sharpen, and there isn't a second stage that does.
 
 <details>
 <summary>How the cube is built</summary>
 
-The RAW is developed with the same default `CIRAWFilter` settings the rest of the app uses, so the LUT applies without a baseline mismatch. Both images are Lanczos-scaled onto a shared working extent (long edge capped at 3000 px — 200k samples don't get better from a 60 MP buffer) and aligned by luma cross-correlation. An edge mask on the JPEG keeps in-camera sharpening out of the color samples. Surviving pixels (~200k, from a 2M draw) fill the cube — 17³, 33³ or 65³, picked in the Derive sheet, 33³ by default; each cell stores how far the JPEG moved that color, empty cells take the average move of their neighbors, and cells too far from any sample stay at identity.
+The RAW is developed with the same default `CIRAWFilter` settings the rest of the app uses, so the LUT applies without a baseline mismatch. Both images are Lanczos-scaled onto a shared working extent (long edge capped at 3000 px — 200k samples don't get better from a 60 MP buffer) and aligned by luma cross-correlation. An edge mask on the JPEG keeps in-camera sharpening out of the color samples. Surviving pixels (~200k per pair, from a 2M draw), pooled across the pairs, fill the cube — 17³, 33³ or 65³, picked in the Derive sheet, 33³ by default; each cell stores how far the JPEG moved that color, empty cells take the average move of their neighbors, and cells too far from any sample stay at identity.
 
 </details>
 

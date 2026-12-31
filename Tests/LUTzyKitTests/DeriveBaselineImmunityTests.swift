@@ -140,7 +140,7 @@ final class DeriveBaselineImmunityTests: XCTestCase {
     /// (`settings:`, `raw:`, `baseline:`) fails just the same, and so does one packed onto the same
     /// line as an existing parameter, which slipped through until `parameterLabels(in:)` learned to
     /// read past the first label on a line.
-    func testDeriveSignatureTakesOnlyURLsOptionsAndCallbacks() throws {
+    func testDeriveSignatureTakesOnlyPairsOptionsAndCallbacks() throws {
         let labels = try deriveParameterLabels()
 
         XCTAssertFalse(
@@ -151,7 +151,7 @@ final class DeriveBaselineImmunityTests: XCTestCase {
 
         XCTAssertEqual(
             Set(labels),
-            ["rawURL", "jpgURL", "options", "progress", "isCancelled"],
+            ["pairs", "options", "progress", "isCancelled"],
             """
             RecipeExtractor.derive's parameter list changed. Derive fits its cube against the \
             NEUTRAL raw render (PHASE2_SPEC §5, "derive baseline immunity"): if a develop setting \
@@ -160,6 +160,16 @@ final class DeriveBaselineImmunityTests: XCTestCase {
             renders identically until someone passes it. Found: \(labels.sorted()).
             """
         )
+    }
+
+    /// **And nor can the pairs it takes.** `derive` used to take two URLs, so pinning its labels pinned
+    /// what it could be handed. It now takes a struct, and a develop knob added to *that* would reach
+    /// the fit with the signature above unchanged.
+    func testAPairCarriesOnlyItsTwoFiles() {
+        let pair = RecipeExtractor.Pair(
+            rawURL: URL(fileURLWithPath: "/a.dng"), jpgURL: URL(fileURLWithPath: "/a.jpg")
+        )
+        XCTAssertEqual(Mirror(reflecting: pair).children.map(\.label), ["rawURL", "jpgURL"])
     }
 
     /// The construction half of the invariant, which the spec described as "no `EditDocument`

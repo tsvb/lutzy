@@ -2,7 +2,7 @@ import XCTest
 import simd
 @testable import LUTzyKit
 
-/// The derive *pipeline* still needs a RAW fixture to test end to end, but its
+/// The derive *pipeline* needs files to run on (see `DeriveEndToEndTests`), but its
 /// lifecycle — naming, the scratch-until-saved rule, cancellation, and the save
 /// itself — does not. Splitting the save into a `performSave(to:)` core plus a
 /// panel wrapper is what makes that reachable.
@@ -50,6 +50,16 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
             DeriveCoordinator.derivedName(forJPG: jpg, size: 33),
             "20260525_102528_L1031183_recipe_33_Rec709"
         )
+    }
+
+    /// Two derives that start from the same frame and differ in how many follow it must not share a
+    /// name.
+    func testDerivedNameSaysHowManyPairsFollowedTheFirst() {
+        let jpg = URL(fileURLWithPath: "/photos/shot.JPG")
+        XCTAssertEqual(DeriveCoordinator.derivedName(forJPG: jpg, pairCount: 5, size: 33),
+                       "shot_and_4_more_recipe_33_Rec709")
+        XCTAssertEqual(DeriveCoordinator.derivedName(forJPG: jpg, pairCount: 1, size: 33),
+                       DeriveCoordinator.derivedName(forJPG: jpg, size: 33))
     }
 
     /// The name has to survive a round trip through the parser's suffix
@@ -167,6 +177,28 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         XCTAssertNoThrow(try CubeLUT(url: destination))
     }
 
+    // MARK: - Pairs
+
+    func testEveryPairReachesTheExtractor() async throws {
+        let coordinator = DeriveCoordinator()
+        coordinator.extract = { pairs, _, _, _ in Self.finishedResult(pairCount: pairs.count) }
+        coordinator.derive(pairs: ["a", "b", "c"].map {
+            .init(rawURL: URL(fileURLWithPath: "/\($0).dng"), jpgURL: URL(fileURLWithPath: "/\($0).jpg"))
+        })
+        await coordinator.runningTask?.value
+
+        XCTAssertEqual(coordinator.report?.pairCount, 3)
+        XCTAssertEqual(coordinator.derivedLUT?.name, "a_and_2_more_recipe_2_Rec709")
+    }
+
+    /// The sheet's button is disabled with no complete pair; the coordinator does not rely on it.
+    func testDerivingFromNoPairsDoesNothing() {
+        let coordinator = DeriveCoordinator()
+        coordinator.derive(pairs: [])
+        XCTAssertFalse(coordinator.isDeriving)
+        XCTAssertNil(coordinator.runningTask)
+    }
+
     // MARK: - Cube size
 
     /// The sheet's picker reaches the extractor. Until this existed the size was the `Options`
@@ -282,7 +314,7 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         // Neither file is a decodable RAW/JPG pair.
         let missing = tempDirectory.appendingPathComponent("nope.dng")
         let jpg = try Fixtures.writeJPEG(width: 16, height: 16, orientation: 1, named: "a.jpg", in: tempDirectory)
-        coordinator.derive(rawURL: missing, jpgURL: jpg)
+        coordinator.derive(pairs: [.init(rawURL: missing, jpgURL: jpg)])
 
         let deadline = Date().addingTimeInterval(5)
         while coordinator.isDeriving {
@@ -304,8 +336,8 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
         var errorCount = 0
         coordinator.onError = { _ in errorCount += 1 }
 
-        coordinator.derive(rawURL: missing, jpgURL: jpg)
-        coordinator.derive(rawURL: missing, jpgURL: jpg)   // must be a no-op
+        coordinator.derive(pairs: [.init(rawURL: missing, jpgURL: jpg)])
+        coordinator.derive(pairs: [.init(rawURL: missing, jpgURL: jpg)])   // must be a no-op
 
         let deadline = Date().addingTimeInterval(5)
         while coordinator.isDeriving {
@@ -317,12 +349,12 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
 
     // MARK: - A cancel after the extractor's last check
 
-    private static func finishedResult() -> RecipeExtractor.Result {
+    private nonisolated static func finishedResult(pairCount: Int = 1) -> RecipeExtractor.Result {
         RecipeExtractor.Result(
             cube: [SIMD3<Float>](repeating: SIMD3(0.25, 0.5, 0.75), count: 8),
             size: 2,
             report: RecipeReport(
-                toneCurve: [], saturationRatio: 1, sharpeningRatio: 1, sampleCount: 1,
+                toneCurve: [], saturationRatio: 1, sharpeningRatio: 1, pairCount: pairCount, sampleCount: 1,
                 cubeCoveragePercent: 100, alignmentShift: (dx: 0, dy: 0), cameraInfo: nil
             )
         )
@@ -332,7 +364,7 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
     /// and returns only when the test opens `gate`. That is the window the generation guard closes.
     private func heldExtraction(_ gate: DispatchSemaphore) -> DeriveCoordinator.Extraction {
         let result = Self.finishedResult()
-        return { _, _, _, _, _ in
+        return { _, _, _, _ in
             gate.wait()
             return result
         }
@@ -353,7 +385,7 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
 
         let jpg = tempDirectory.appendingPathComponent("late-\(UUID().uuidString).jpg")
         coordinator.present()
-        coordinator.derive(rawURL: tempDirectory.appendingPathComponent("x.dng"), jpgURL: jpg)
+        coordinator.derive(pairs: [.init(rawURL: tempDirectory.appendingPathComponent("x.dng"), jpgURL: jpg)])
         let running = try XCTUnwrap(coordinator.runningTask)
         coordinator.dismiss()
         gate.signal()
@@ -387,13 +419,13 @@ final class DeriveCoordinatorTests: TempDirectoryTestCase {
 
         let firstGate = DispatchSemaphore(value: 0)
         coordinator.extract = heldExtraction(firstGate)
-        coordinator.derive(rawURL: raw, jpgURL: jpg)
+        coordinator.derive(pairs: [.init(rawURL: raw, jpgURL: jpg)])
         let first = try XCTUnwrap(coordinator.runningTask)
         coordinator.dismiss()
 
         let secondGate = DispatchSemaphore(value: 0)
         coordinator.extract = heldExtraction(secondGate)
-        coordinator.derive(rawURL: raw, jpgURL: jpg)
+        coordinator.derive(pairs: [.init(rawURL: raw, jpgURL: jpg)])
         let second = try XCTUnwrap(coordinator.runningTask)
 
         firstGate.signal()
