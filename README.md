@@ -107,7 +107,9 @@ In a sandboxed build the updater cannot replace the app in /Applications, so **D
 
 Deployment target and SDK are different things. The compiler rejects API newer than 26 unless it's `#available(macOS 27, *)`-guarded, and a macOS 27 symbol has to be in the SDK before it can be referenced at all — `#available` does not conjure a missing symbol — so Xcode 26 can't build the package. The binary still runs on 26.
 
-`swift test` generates fixtures into a temp directory. Tests that need a real RAW/JPEG pair look in `realworldtest/` (gitignored) and skip if it isn't there. `LUTZY_BENCH=1` for the preview-cost tests. CI is debug build → test → release build on GitHub's `xcode-27` runner.
+`swift test` generates fixtures into a temp directory. Tests that need a real RAW/JPEG pair look in `realworldtest/` (gitignored) and skip if it isn't there. `LUTZY_BENCH=1` for the preview-cost tests.
+
+`scripts/ci.sh` is the whole check: debug build → test → release build → the Xcode app, on a clean copy of the last commit, so a file you forgot to commit fails it. Your `realworldtest/` files are copied in. `--post` marks the commit on GitHub, where its pull request shows the result; that needs `gh`, signed in with write access. GitHub runs the same script once per pull request and on `main`.
 
 <details>
 <summary>Layout and render path</summary>
