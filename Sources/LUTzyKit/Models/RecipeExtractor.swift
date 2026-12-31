@@ -25,9 +25,10 @@ import simd
 ///   6. Find integer-pixel alignment via brute-force luma cross-correlation on
 ///      a center patch
 ///   7. Sample N random pixels; keep ones in smooth (low-edge) regions
-///   8. Accumulate samples into an N³ cube (sum + count per cell)
-///   9. Smooth empty cells by iterative pull from filled neighbors; anchor
-///      remaining cells to identity
+///   8. Accumulate each sample's color change (JPG − neutral) into an N³ cube
+///      (sum + count per cell)
+///   9. Fill empty cells with the average change of their filled neighbors, one
+///      ring per pass; cells never reached stay at identity
 ///  10. Build the report: tone curve, saturation ratio, sharpening estimate,
 ///      coverage %, alignment shift, EXIF camera info
 struct RecipeExtractor {
@@ -35,7 +36,7 @@ struct RecipeExtractor {
     struct Options {
         /// The sizes the Derive sheet offers. 33 is the default and the common size for grading LUTs;
         /// 17 averages more samples per cell (smoother, coarser), 65 resolves finer hue detail but
-        /// leaves most cells to the smoothing pass at the default sample target — 274,625 cells
+        /// leaves most cells to the neighbor fill at the default sample target — 274,625 cells
         /// against ~200k samples.
         static let cubeSizeChoices = [17, 33, 65]
 
@@ -49,7 +50,8 @@ struct RecipeExtractor {
         var randomDrawCount: Int = 2_000_000
         /// Maximum smooth-region samples to actually accumulate.
         var samplesTarget: Int = 200_000
-        /// Iterations of neighbor-pull smoothing for empty cube cells.
+        /// Passes of the neighbor fill for empty cube cells; each reaches one cell further. Past
+        /// this the cube stays at identity rather than carrying a change far from where it was seen.
         var smoothingIterations: Int = 8
         /// Half-window for the alignment search (±N pixels).
         var alignmentSearchRadius: Int = 4
@@ -238,7 +240,6 @@ struct RecipeExtractor {
             throw ExtractorError.zeroSamples
         }
         let sampleCount = stats.sampleCount
-        let sums = stats.sums
         let counts = stats.counts
         let cubeN = options.cubeSize
         let cubeCells = cubeN * cubeN * cubeN
@@ -247,9 +248,9 @@ struct RecipeExtractor {
 
         progress?(0.80, "Building cube…")
 
-        // 8 + 9. Average + smooth + anchor empty cells to identity
+        // 8 + 9. Average the changes + fill empty cells + add them to identity
         let cube = buildCube(
-            sums: sums,
+            changeSums: stats.changeSums,
             counts: counts,
             size: cubeN,
             iterations: options.smoothingIterations
@@ -316,8 +317,12 @@ struct RecipeExtractor {
     /// Accumulators returned by the inner sample loop. Lifted into a struct so
     /// the loop body can live in its own function (the type-checker can't
     /// handle 100+ lines of arithmetic in a single expression).
-    private struct SampleStats {
-        var sums: [SIMD3<Float>]
+    ///
+    /// Internal, with `runSampleLoop` and `ByteBuffer`, so `RecipeExtractorTests` can fit a cube to
+    /// synthetic pixels: the loop decides what a sampled cell holds, and `derive` needs a real RAW.
+    struct SampleStats {
+        /// Per cell, the sum of (JPG − neutral) over its samples.
+        var changeSums: [SIMD3<Float>]
         var counts: [Int32]
         var sampleCount: Int
         var jpgChromaSum: Double
@@ -331,7 +336,7 @@ struct RecipeExtractor {
         var toneCounts: [Int]
     }
 
-    private static func runSampleLoop(
+    static func runSampleLoop(
         rawBuf: ByteBuffer,
         jpgBuf: ByteBuffer,
         blurBuf: ByteBuffer,
@@ -344,7 +349,7 @@ struct RecipeExtractor {
         let toneBins = 16
 
         var stats = SampleStats(
-            sums:        [SIMD3<Float>](repeating: .zero, count: cubeCells),
+            changeSums:  [SIMD3<Float>](repeating: .zero, count: cubeCells),
             counts:      [Int32](repeating: 0, count: cubeCells),
             sampleCount: 0,
             jpgChromaSum: 0,
@@ -482,7 +487,10 @@ struct RecipeExtractor {
             let jgF = Float(jg) / 255.0
             let jbF = Float(jb) / 255.0
 
-            stats.sums[idx] += SIMD3<Float>(jrF, jgF, jbF)
+            // The change, not the JPG color: samples land anywhere in a cell, so averaging their
+            // outputs would store the look at the samples' mean color as if it were the look at the
+            // lattice point. See `buildCube`.
+            stats.changeSums[idx] += SIMD3<Float>(jrF - nrF, jgF - ngF, jbF - nbF)
             stats.counts[idx] += 1
             stats.sampleCount += 1
 
@@ -645,30 +653,40 @@ struct RecipeExtractor {
         return best
     }
 
-    /// Average filled cells, smooth empty cells from neighbors, anchor leftovers
-    /// to the identity cube.
+    /// Turn per-cell sample sums into the cube: average, fill the empty cells from their neighbors,
+    /// and leave whatever the fill never reached at identity.
+    ///
+    /// **It works on the color *change* (JPG − neutral), not the output color.** One photo reaches a
+    /// small part of the cube, so most cells are filled rather than measured. Handing an empty cell
+    /// its neighbor's output color gave whole regions one flat color: a bright red the photo never
+    /// contained came out as the nearest darker red it did. Handing it the neighbor's change keeps
+    /// the cell's own color and applies the same look to it. A cell the fill never reaches has a
+    /// change of zero, which is identity.
+    ///
+    /// The result is clamped to 0…1: a change measured in the midtones can carry a cell near the
+    /// edge of the cube past it, and the JPG it stands in for has no such color.
     ///
     /// Internal rather than private so `RecipeExtractorTests` can drive it with
     /// hand-built sample distributions — deriving from real files would need a
     /// RAW fixture in the repo and would test the whole pipeline at once.
     static func buildCube(
-        sums: [SIMD3<Float>],
+        changeSums: [SIMD3<Float>],
         counts: [Int32],
         size: Int,
         iterations: Int
     ) -> [SIMD3<Float>] {
         let total = size * size * size
-        var values = [SIMD3<Float>](repeating: .zero, count: total)
+        var changes = [SIMD3<Float>](repeating: .zero, count: total)
         var filled = [Bool](repeating: false, count: total)
 
         for i in 0..<total where counts[i] > 0 {
-            values[i] = sums[i] / Float(counts[i])
+            changes[i] = changeSums[i] / Float(counts[i])
             filled[i] = true
         }
 
         // Iterative pull-from-neighbors (3D Moore neighborhood)
         for _ in 0..<iterations {
-            var newValues = values
+            var newChanges = changes
             var newFilled = filled
             for b in 0..<size {
                 for g in 0..<size {
@@ -689,36 +707,32 @@ struct RecipeExtractor {
                                     if dr == 0 && dg == 0 && db == 0 { continue }
                                     let ni = nr + ng * size + nb * size * size
                                     if filled[ni] {
-                                        sum += values[ni]
+                                        sum += changes[ni]
                                         n += 1
                                     }
                                 }
                             }
                         }
                         if n > 0 {
-                            newValues[i] = sum / Float(n)
+                            newChanges[i] = sum / Float(n)
                             newFilled[i] = true
                         }
                     }
                 }
             }
-            values = newValues
+            changes = newChanges
             filled = newFilled
         }
 
-        // Anchor any still-unfilled cells to identity
+        // Each lattice point's own color plus its change
         let denom = Float(size - 1)
+        var values = [SIMD3<Float>](repeating: .zero, count: total)
         for b in 0..<size {
             for g in 0..<size {
                 for r in 0..<size {
                     let i = r + g * size + b * size * size
-                    if !filled[i] {
-                        values[i] = SIMD3<Float>(
-                            Float(r) / denom,
-                            Float(g) / denom,
-                            Float(b) / denom
-                        )
-                    }
+                    let identity = SIMD3<Float>(Float(r), Float(g), Float(b)) / denom
+                    values[i] = (identity + changes[i]).clamped(lowerBound: .zero, upperBound: .one)
                 }
             }
         }
@@ -773,7 +787,8 @@ struct RecipeExtractor {
 // MARK: - Byte buffer helper
 
 /// Backing storage for a rendered RGBA8 image, with helpers for byte-level access.
-private final class ByteBuffer {
+/// Internal for the reason `RecipeExtractor.SampleStats` gives.
+final class ByteBuffer {
     let bytes: [UInt8]
     let width: Int
     let height: Int

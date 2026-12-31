@@ -867,6 +867,37 @@ which forces layout. Eight further attempts, with and without that walk, did not
 Recorded so a second sighting has somewhere to go; if it recurs, note what was open and whether
 anything (VoiceOver, an accessibility tool) was reading the window.
 
+### B32 — A derived LUT made other photos worse than no LUT · High · [fixed]
+
+`buildCube` stored the JPG's *output* color in each cell and filled the empty ones with their
+neighbors' output color. One photo reaches a small part of the cube, so most cells are filled, and
+whole regions came out one flat color: on a photo with colors the pair did not contain, the LUT
+replaced them with the nearest color it did. The derive preview shows the photo the LUT was fit to,
+which is where this shows least.
+
+The sampled cells had a smaller version of the same defect. Samples land anywhere in a cell, so
+their mean output is the look at their mean color, not at the lattice point it was stored on. Two
+identical images fit a cube that shifted colors.
+
+**Fix.** The cube is built from the color *change* (JPG − neutral). A sampled cell averages its
+samples' changes, an empty cell takes its neighbors' average change, and each lattice point's own
+color is added back at the end, clamped to 0…1. The fill still stops after eight passes: filling the
+whole cube was measured and was no better.
+
+Measured (12/2026) by fitting a **synthetic** look, 33³, to 16 small wallpaper photos and judging it
+on photos it was not fit to. Mean ΔE2000; the ungraded photos are 3.1 from the look:
+
+| fit on | before | after |
+|---|---|---|
+| one photo, judged on the others | 8.6 | 2.1 |
+| one photo, judged on itself | 1.4 | 0.4 |
+| five photos, judged on the others | 4.5 | 1.1 |
+
+**Not measured on a real RAW + JPG pair:** there was none on the machine this was fixed on, so
+`DeriveInvarianceTests` skipped. The app derives from one pair, so the five-photo row is what
+accepting several would buy, not something it does. `RecipeExtractorTests` fits cubes to synthetic
+pixels, which needs no RAW and runs on CI. LUTs saved before this keep the old fill; re-derive them.
+
 ---
 
 ## 5. Suggested order for the follow-up work
@@ -894,7 +925,8 @@ Worth knowing before leaning on the suite:
   and checks the cube lands the same way through the new pipeline as it does over
   `developRAWNeutral`. **It skips on CI**, which has no DNG — read the green tick there as saying
   nothing about derive. The pure pieces (`buildCube`, `workingSize`, the error messages) are covered
-  everywhere; alignment and the sample loop are covered locally only. A small synthetic DNG remains
+  everywhere, and since B32 so is what the sample loop puts in the cube, on synthetic pixels;
+  alignment and the edge mask are covered locally only. A small synthetic DNG remains
   the only way to close that, and is still not worth the effort of generating one.
 - **No SwiftUI view tests.** Views are exercised only insofar as the view model is.
 - **The `CIRAWFilter` half of `RAWDevelopSettings` only runs where a RAW exists.** Several tests build
