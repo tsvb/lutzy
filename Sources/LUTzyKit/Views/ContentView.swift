@@ -12,6 +12,7 @@ public struct ContentView: View {
     /// See `AppViewModel.forWindow()`.
     @State private var viewModel = AppViewModel.forWindow()
     @State private var photosSelection: [PhotosPickerItem] = []
+    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @Environment(\.appearsActive) private var appearsActive
 
     /// The canvas is the window's resting focus. `.onKeyPress` (in `mainContent`) only fires while
@@ -22,6 +23,11 @@ public struct ContentView: View {
     @FocusState private var isSearchFocused: Bool
 
     public init() {}
+
+    /// For tests, which need the view model to act on the window they put this in.
+    init(viewModel: AppViewModel) {
+        _viewModel = State(initialValue: viewModel)
+    }
 
     public var body: some View {
         mainContent
@@ -85,8 +91,10 @@ public struct ContentView: View {
     }
 
     private var mainContent: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             LUTSidebar(viewModel: viewModel, searchFocus: $isSearchFocused)
+                // `sidebarControl` replaces it, and says why.
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             detailContent
                 .focusable()
@@ -121,13 +129,9 @@ public struct ContentView: View {
     }
 
     private var detailContent: some View {
-        // A real split so the browser is user-resizable, instead of a fixed 240pt `HStack`.
-        HSplitView {
-            if viewModel.isSourceBrowserPresented && !viewModel.collection.items.isEmpty {
-                SourceBrowserView(viewModel: viewModel)
-                    .frame(minWidth: 200, idealWidth: 240, maxWidth: 360)
-            }
-
+        SourceSplitView(showsBrowser: viewModel.isSourceBrowserPresented && !viewModel.collection.items.isEmpty) {
+            SourceBrowserView(viewModel: viewModel)
+        } main: {
             VStack(spacing: 0) {
                 PreviewView(viewModel: viewModel)
 
@@ -142,7 +146,6 @@ public struct ContentView: View {
 
                 StatusBar(viewModel: viewModel)
             }
-            .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
             // A click on the preview column focuses the canvas, so arrows, Space and Z work after
             // it. Simultaneous because the preview's own gestures (double-click to zoom, drag to
             // pan) would otherwise win the click. On this column only, not the whole split, so a
@@ -159,8 +162,32 @@ public struct ContentView: View {
     /// Split in two because a toolbar builder takes ten items at most.
     @ToolbarContentBuilder
     private var toolbarContent: some CustomizableToolbarContent {
+        sidebarControl
         viewControls
         fileControls
+    }
+
+    /// The app's own sidebar button, because SwiftUI's crashed the app when a second window opened (B33).
+    /// AppKit copies an item added to one window's toolbar into every toolbar with the same id, and
+    /// SwiftUI adds its button, and the separator that comes with it, to each window itself: the second
+    /// copy throws. The items declared here do not have that problem.
+    ///
+    /// Attaching the toolbar to the detail column also stops that, but then a saved toolbar without the
+    /// separator crashes the app at every launch, and earlier versions could save one.
+    @ToolbarContentBuilder
+    private var sidebarControl: some CustomizableToolbarContent {
+        ToolbarItem(id: "sidebar", placement: .navigation) {
+            Button {
+                withAnimation {
+                    columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+                }
+            } label: {
+                Label("Toggle Sidebar", systemImage: "sidebar.leading")
+            }
+            .help("Show or hide the LUT sidebar")
+        }
+        // Nothing else brings the sidebar back, so it cannot be taken out of the toolbar.
+        .customizationBehavior(.disabled)
     }
 
     /// Format, comparison, and the two side panels.

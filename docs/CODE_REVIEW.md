@@ -856,16 +856,27 @@ An unreadable or unresolved LUT now offers no comparison of identical halves, ca
 adjustment as "Adjusted", and the subtitle says "Missing LUT", as the action bar does.
 `LUTAppliedTests`.
 
-### B31 — One crash opening the inspector, not reproduced · Unknown · [open]
+### B31 — Opening the inspector could crash the app · High · [fixed]
 
-Seen once (12/2026) while driving the app from the shell: with `test.jpg` open, ⌘I opened the
-inspector and AppKit threw — *"The window has been marked as needing another Update Constraints in
-Window pass, but it has already had more Update Constraints in Window passes than there are views
-in the window"* — from `NSHostingView` size-constraint updates (a SwiftUI layout feedback loop).
-At the time, an AppleScript walk was reading the position and size of every element in the window,
-which forces layout. Eight further attempts, with and without that walk, did not reproduce it.
-Recorded so a second sighting has somewhere to go; if it recurs, note what was open and whether
-anything (VoiceOver, an accessibility tool) was reading the window.
+Seen twice (12/2026), the second time from an ordinary click: AppKit threw *"The window has been marked
+as needing another Update Constraints in Window pass, but it has already had more Update Constraints
+in Window passes than there are views in the window"*. Under Xcode the debugger holds the app there, so
+it looks frozen. The first sighting suspected an accessibility client; it happens with none.
+
+A build that opens and closes the inspector by itself reproduced it within a few toggles, which clicking
+rarely does (why it is rarer by hand is not known). Removing one thing at a time found two causes:
+
+- **`HSplitView` in the detail column.** Logging the constraints showed the column's minimum size growing
+  every pass — 600 → 846 wide, 156 → 208 → 260 tall, about the sidebar's width and the toolbar's height
+  each time — so layout never settled.
+- **Minimum widths that do not fit.** The sidebar, browser, preview and inspector asked for at least
+  1040 pt in a window that goes down to 800. Without the `HSplitView`, a narrow window still threw.
+
+**Fix.** `SourceSplitView` replaces the `HSplitView`: a stack with a divider to drag, in a `GeometryReader`
+so nothing inside it can ask the window for a minimum. The browser still goes from 200 to 360 pt, and
+gives way first when the preview would drop below 400. In a very small window with every panel open the
+preview is now narrow, where it used to crash. `InspectorLayoutTests` opens the real window content at
+three sizes and fails on the old layout; `SourceSplitTests` covers the widths.
 
 ### B32 — A derived LUT made other photos worse than no LUT · High · [fixed]
 
@@ -909,6 +920,24 @@ Counting each pair once per cell, instead of pooling, gave 1.07 at five pairs. W
 wobble in each photo's exposure and white balance it gave 2.46 against pooling's 2.60 — a small gain
 on a made-up spread, so pooling, which is less code, stayed. Worth measuring again on real pairs.
 Nothing checks that the pairs share a look: one shot with another picture profile averages in silently.
+
+### B33 — Opening a second window crashed the app · High · [fixed]
+
+Found while fixing B31. Every time a second window or tab opened, AppKit threw *"NSToolbar … already contains
+an item with the identifier com.apple.SwiftUI.navigationSplitView.toggleSidebar. Duplicate items of this type
+are not allowed"*. File ▸ New Window is not offered, but the tab bar's "+" and state restoration open one.
+
+**Cause.** AppKit copies an item added to one window's toolbar into every toolbar with the same identifier, and
+every window's is `main`. SwiftUI adds its sidebar button, and the separator beside it, to each window itself,
+so the second copy threw. LUTzy's own items never had the problem.
+
+**Fix.** SwiftUI's button is removed and LUTzy declares its own, which leaves no SwiftUI item in the toolbar.
+It sits just right of the sidebar's edge instead of inside it, and cannot be customized away.
+
+**Not taken.** Attaching the toolbar to the detail column is a smaller change and also opens a second window,
+but it throws *"Cannot unregister separator item…"* at launch when the saved toolbar has no separator, and
+earlier versions could save one. An id of its own per window loses the saved customization. `ToolbarTests` opens
+three windows, and fails if a SwiftUI item is back in the toolbar.
 
 ---
 
