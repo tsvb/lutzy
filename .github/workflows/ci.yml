@@ -1,12 +1,13 @@
 name: CI
 
-# Build LUTzy on every push to main and every PR targeting it, so broken
-# commits are caught automatically. Zero third-party actions beyond the
-# official checkout — matches the project's zero-dependency ethos.
+# The backstop to `scripts/ci.sh` run on a Mac, which is the check to go by: it takes a minute or two,
+# where a run here can wait far longer for a runner. What this adds is a second machine with another
+# Xcode, each PR as it would be once merged into main, and a check on PRs from other people. Zero
+# third-party actions beyond the official checkout — matches the project's zero-dependency ethos.
 on:
   push:
-    # `claude/**` so an agent branch is built on every push, before it has a PR.
-    branches: [main, 'claude/**']
+    # Only main. Branches are built by their PR; adding them here ran everything twice.
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -27,29 +28,13 @@ jobs:
     # conjure a symbol the SDK never declared. (The same mistake once cost a red build on `macos-14`.)
     #
     # Building on a *lower* SDK than the developer's is what silently diverges, so the image default
-    # is deliberate — and "Show toolchain" prints the SDK it resolved, so any future drift is visible
+    # is deliberate — and the script prints the SDK it resolved, so any future drift is visible
     # in the log rather than inferred from a failure.
     name: swift build (macOS 27 SDK, deploys to macOS 26)
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show toolchain
-        run: |
-          swift --version
-          xcodebuild -version
-          echo "SDK: $(xcrun --sdk macosx --show-sdk-version) at $(xcrun --sdk macosx --show-sdk-path)"
-
-      - name: Build (debug)
-        run: swift build -v
-
-      - name: Test
-        run: swift test
-
-      - name: Build (release)
-        run: swift build -c release
-
-      # The sandboxed app target. Hand-written, so this is what notices it falling out of step with
-      # the package; signed ad hoc, which needs no certificate on the runner.
-      - name: Build app (Xcode target)
-        run: xcodebuild -project LUTzy.xcodeproj -scheme LUTzy -configuration Release -derivedDataPath build/xcode build
+      # The steps live in the script, so this and a local run cannot drift apart.
+      - name: Build and test
+        run: scripts/ci.sh --here

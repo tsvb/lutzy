@@ -20,9 +20,14 @@ LUTzy is a native **macOS 26+** app (**Swift 6 language mode**, SwiftUI + Core I
   packages a DMG. It does **not** apply `LUTzy.entitlements`, so releases are not sandboxed yet;
   moving them to the Xcode target is a separate decision (existing installs would lose their folder
   settings once, and the sandboxed updater downloads and reveals rather than replacing itself).
-- Tests: `swift test`. CI runs debug build → tests → release build → the Xcode app target.
+- Tests: `swift test`.
+- CI: `scripts/ci.sh [commit]` runs debug build → tests → release build → the Xcode app target on a clean
+  copy of a commit, in a minute or two. This is the check to go by. `--post` also marks a pushed commit on
+  GitHub ("Local CI" on its pull request). GitHub runs the same script once per PR and on `main`
+  (`.github/workflows/ci.yml`), as a backstop on another machine; add or change steps in the script, not
+  the workflow. Don't register a Mac as a runner: the repo is public, so a PR could run code on it.
 
-**SDK and deployment target are different things — don't conflate them.** CI runs on GitHub's
+**SDK and deployment target are different things — don't conflate them.** GitHub's run uses the
 `xcode-27` label (Xcode 27, macOS 27 SDK); `Package.swift` deploys to **macOS 26**. Building against
 a current SDK while deploying one release back is the normal Apple model and is the *stricter*
 arrangement: the compiler refuses any API newer than the deployment target unless it is
