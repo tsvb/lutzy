@@ -43,7 +43,7 @@ struct RecipeReport: Equatable {
     let sampleCount: Int
 
     /// Percentage of cube cells that received at least one direct sample
-    /// (the rest were filled by neighbor smoothing or anchored to identity).
+    /// (the rest took their neighbors' average change or stayed at identity).
     let cubeCoveragePercent: Float
 
     /// Integer-pixel shift detected between the JPG and the neutral render

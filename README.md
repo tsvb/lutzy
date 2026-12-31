@@ -42,7 +42,7 @@ The report is a tone curve (R/G/B vs identity) plus saturation, sharpening, cove
 <details>
 <summary>How the cube is built</summary>
 
-The RAW is developed with the same default `CIRAWFilter` settings the rest of the app uses, so the LUT applies without a baseline mismatch. Both images are Lanczos-scaled onto a shared working extent (long edge capped at 3000 px — 200k samples don't get better from a 60 MP buffer) and aligned by luma cross-correlation. An edge mask on the JPEG keeps in-camera sharpening out of the color samples. Surviving pixels (~200k, from a 2M draw) fill the cube — 17³, 33³ or 65³, picked in the Derive sheet, 33³ by default; empty cells are pulled from neighbors, then identity.
+The RAW is developed with the same default `CIRAWFilter` settings the rest of the app uses, so the LUT applies without a baseline mismatch. Both images are Lanczos-scaled onto a shared working extent (long edge capped at 3000 px — 200k samples don't get better from a 60 MP buffer) and aligned by luma cross-correlation. An edge mask on the JPEG keeps in-camera sharpening out of the color samples. Surviving pixels (~200k, from a 2M draw) fill the cube — 17³, 33³ or 65³, picked in the Derive sheet, 33³ by default; each cell stores how far the JPEG moved that color, empty cells take the average move of their neighbors, and cells too far from any sample stay at identity.
 
 </details>
 
