@@ -1562,10 +1562,6 @@ final class AppViewModel {
         derive.dismiss()
     }
 
-    func deriveRecipe(rawURL: URL, jpgURL: URL) {
-        derive.derive(rawURL: rawURL, jpgURL: jpgURL)
-    }
-
     func saveDerivedLUT() {
         derive.saveDialog()
     }

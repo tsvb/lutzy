@@ -5,11 +5,14 @@ import CoreGraphics
 import ImageIO
 import simd
 
-/// Derives a 3D LUT from a (RAW, JPG) pair by sampling pixel correspondences
-/// after rendering the RAW through the same default `CIRAWFilter` pipeline that
-/// the rest of LUTzy uses to render RAWs. The derived LUT therefore drops back
-/// into the existing `CIColorCubeWithColorSpace` apply path with no baseline
-/// mismatch.
+/// Derives a 3D LUT from one or more (RAW, JPG) pairs by sampling pixel
+/// correspondences after rendering each RAW through the same default
+/// `CIRAWFilter` pipeline that the rest of LUTzy uses to render RAWs. The
+/// derived LUT therefore drops back into the existing
+/// `CIColorCubeWithColorSpace` apply path with no baseline mismatch.
+///
+/// Steps 1–8 run once per pair, one pair at a time so only one is in memory;
+/// 9 and 10 run once, over the samples of all of them.
 ///
 /// Pipeline:
 ///   1. Render RAW with default CIRAWFilter → CIImage (the "neutral baseline"
@@ -26,12 +29,21 @@ import simd
 ///      a center patch
 ///   7. Sample N random pixels; keep ones in smooth (low-edge) regions
 ///   8. Accumulate each sample's color change (JPG − neutral) into an N³ cube
-///      (sum + count per cell)
+///      (sum + count per cell), pooled across the pairs
 ///   9. Fill empty cells with the average change of their filled neighbors, one
 ///      ring per pass; cells never reached stay at identity
 ///  10. Build the report: tone curve, saturation ratio, sharpening estimate,
 ///      coverage %, alignment shift, EXIF camera info
 struct RecipeExtractor {
+
+    /// One frame saved twice: its RAW, and the JPG that carries the look.
+    ///
+    /// URLs and nothing else, pinned by `DeriveBaselineImmunityTests`: a develop setting carried in
+    /// here would reach the fit without `derive`'s own signature changing.
+    struct Pair: Equatable, Sendable {
+        let rawURL: URL
+        let jpgURL: URL
+    }
 
     struct Options {
         /// The sizes the Derive sheet offers. 33 is the default and the common size for grading LUTs;
@@ -45,10 +57,10 @@ struct RecipeExtractor {
         /// Edge-mask threshold in 0…1 luma-difference space.
         /// 2/255 ≈ 0.0078 — anything sharper than that is an edge.
         var edgeThreshold: Float = 2.0 / 255.0
-        /// Number of random pixel coordinates to draw before edge-masking.
+        /// Number of random pixel coordinates to draw from each pair before edge-masking.
         /// A 5-10x oversample factor leaves ~200k usable samples.
         var randomDrawCount: Int = 2_000_000
-        /// Maximum smooth-region samples to actually accumulate.
+        /// Maximum smooth-region samples to actually accumulate from each pair.
         var samplesTarget: Int = 200_000
         /// Passes of the neighbor fill for empty cube cells; each reaches one cell further. Past
         /// this the cube stays at identity rather than carrying a change far from where it was seen.
@@ -71,7 +83,7 @@ struct RecipeExtractor {
         case cannotLoadJPG(String)
         case renderFailed(String)
         case zeroSamples
-        case geometryMismatch(raw: CGSize, jpg: CGSize)
+        case geometryMismatch(Pair, raw: CGSize, jpg: CGSize)
 
         var errorDescription: String? {
             switch self {
@@ -79,13 +91,15 @@ struct RecipeExtractor {
             case .cannotLoadJPG(let n): return "Cannot load JPG: \(n)"
             case .renderFailed(let s):  return "Render failed: \(s)"
             case .zeroSamples:          return "No usable samples found in the smooth regions of the image"
-            case .geometryMismatch(let raw, let jpg):
+            case .geometryMismatch(let pair, let raw, let jpg):
                 // Says "aspect ratio", not "the same frame at the same aspect ratio": the guard
                 // compares aspect only, within `aspectTolerance`. Differing pixel dimensions are
                 // fine and expected — the Lanczos step exists to reconcile them — so the old copy
-                // overstated the requirement it was explaining.
+                // overstated the requirement it was explaining. Names the files, because with several
+                // pairs "RAW and JPG" does not say which.
                 return """
-                    RAW and JPG have different aspect ratios \
+                    \(pair.rawURL.lastPathComponent) and \(pair.jpgURL.lastPathComponent) have \
+                    different aspect ratios \
                     (\(Int(raw.width))×\(Int(raw.height)) vs \(Int(jpg.width))×\(Int(jpg.height))). \
                     They must be the same frame; differing pixel dimensions are fine, but the shape \
                     has to match — check for an in-camera crop mode, a rotated JPG, or a mismatched pair.
@@ -104,14 +118,123 @@ struct RecipeExtractor {
     /// `progress` is invoked with values in [0,1] and a short stage label.
     /// `isCancelled` is polled between stages and inside the sample loop; when
     /// it returns true the pipeline throws `CancellationError`.
+    ///
+    /// Every pair must carry the same look. Their samples are pooled, so a frame shot with a
+    /// different picture profile does not fail — it pulls the LUT toward the average of the two.
     static func derive(
-        rawURL: URL,
-        jpgURL: URL,
+        pairs: [Pair],
         options: Options = Options(),
         progress: ((Double, String) -> Void)? = nil,
         isCancelled: (() -> Bool)? = nil
     ) throws -> Result {
 
+        // Open every pair before measuring any, so a mismatch in the last of several is reported now
+        // rather than after the time the others take.
+        for pair in pairs {
+            if isCancelled?() == true { throw CancellationError() }
+            _ = try load(pair, options: options)
+        }
+
+        // 1–8, per pair.
+        var stats = SampleStats(cubeSize: options.cubeSize)
+        var shift = (dx: 0, dy: 0)
+        for (index, pair) in pairs.enumerated() {
+            // The pool because Core Image autoreleases; each pair's buffers and decode are hundreds
+            // of MB, and this loop would otherwise hold every pair's until it finished.
+            let measured = try autoreleasepool {
+                try measure(pair, options: options, progress: { fraction, stage in
+                    progress?(
+                        (Double(index) + fraction) / Double(pairs.count) * 0.80,
+                        pairs.count == 1 ? stage : "Pair \(index + 1) of \(pairs.count): \(stage)"
+                    )
+                }, isCancelled: isCancelled)
+            }
+            stats.add(measured.stats)
+            if max(abs(measured.shift.dx), abs(measured.shift.dy)) > max(abs(shift.dx), abs(shift.dy)) {
+                shift = measured.shift
+            }
+        }
+
+        guard stats.sampleCount > 0 else {
+            throw ExtractorError.zeroSamples
+        }
+
+        progress?(0.80, "Building cube…")
+
+        // 9. Average the changes + fill empty cells + add them to identity
+        let cube = buildCube(
+            changeSums: stats.changeSums,
+            counts: stats.counts,
+            size: options.cubeSize,
+            iterations: options.smoothingIterations
+        )
+
+        progress?(0.92, "Reading EXIF…")
+
+        // 10. The report
+        let cameras = pairs.compactMap { readCameraInfo(from: $0.jpgURL) }
+        let report = makeReport(
+            stats: stats,
+            pairCount: pairs.count,
+            shift: shift,
+            cameraInfo: cameras.dropFirst().reduce(cameras.first) { $0?.shared(with: $1) }
+        )
+
+        progress?(1.0, "Done")
+
+        return Result(cube: cube, size: options.cubeSize, report: report)
+    }
+
+    /// Open a pair and check that it can be one frame. No pixels are rendered here.
+    private static func load(_ pair: Pair, options: Options) throws -> (raw: CIImage, jpg: CIImage) {
+        // 1. RAW → CIImage at neutral CIRAWFilter defaults. Routed through the
+        //    shared helper on ImageDecoder so that derive stays independent of
+        //    any user develop settings — which is the invariant that matters
+        //    here, and is pinned by DeriveBaselineImmunityTests.
+        //
+        //    Not "can't drift from the render path": the render stack builds
+        //    its own CIRAWFilter in RenderPipeline.rawFilter(for:) and never
+        //    calls this helper. The two match because a neutral develop sets
+        //    nothing, not because they share a constructor.
+        guard let rawImage = ImageDecoder.developRAWNeutral(at: pair.rawURL) else {
+            throw ExtractorError.cannotLoadRAW(pair.rawURL.lastPathComponent)
+        }
+
+        // 2. JPG → CIImage. CIImage interprets the embedded color space, and
+        //    `orientedLoadOptions` bakes in the EXIF orientation so a portrait
+        //    JPG isn't compared sideways against an upright RAW render
+        //    (CIRAWFilter always applies orientation).
+        guard let jpgImage = CIImage(contentsOf: pair.jpgURL, options: ImageDecoder.orientedLoadOptions) else {
+            throw ExtractorError.cannotLoadJPG(pair.jpgURL.lastPathComponent)
+        }
+
+        // The two files must describe the same frame. If they don't — an
+        // in-camera crop mode, a rotated JPG, or simply the wrong file picked —
+        // the Lanczos step in `measure` would silently stretch one onto the other
+        // and produce a garbage cube behind a plausible-looking report. Reject it.
+        let rawSize = rawImage.extent.size
+        let jpgSize = jpgImage.extent.size
+        guard rawSize.width > 0, rawSize.height > 0, jpgSize.width > 0, jpgSize.height > 0 else {
+            throw ExtractorError.geometryMismatch(pair, raw: rawSize, jpg: jpgSize)
+        }
+        let rawAspect = rawSize.width / rawSize.height
+        let jpgAspect = jpgSize.width / jpgSize.height
+        guard abs(rawAspect - jpgAspect) / jpgAspect <= options.aspectTolerance else {
+            throw ExtractorError.geometryMismatch(pair, raw: rawSize, jpg: jpgSize)
+        }
+        return (rawImage, jpgImage)
+    }
+
+    /// Steps 1–8 for one pair: what its samples say, and how far its JPG sat from the RAW render.
+    /// `progress` runs 0…1 over this pair alone.
+    private static func measure(
+        _ pair: Pair,
+        options: Options,
+        progress: (Double, String) -> Void,
+        isCancelled: (() -> Bool)?
+    ) throws -> (stats: SampleStats, shift: (dx: Int, dy: Int)) {
+
+        // One per pair, so its caches go when the pair is done.
         let context = makeContext()
 
         // PINNED to .sRGB, deliberately NOT WorkingSpace.current.
@@ -131,59 +254,22 @@ struct RecipeExtractor {
             if isCancelled?() == true { throw CancellationError() }
         }
 
-        progress?(0.05, "Loading RAW…")
-
-        // 1. RAW → CIImage at neutral CIRAWFilter defaults. Routed through the
-        //    shared helper on ImageDecoder so that derive stays independent of
-        //    any user develop settings — which is the invariant that matters
-        //    here, and is pinned by DeriveBaselineImmunityTests.
-        //
-        //    Not "can't drift from the render path": the render stack builds
-        //    its own CIRAWFilter in RenderPipeline.rawFilter(for:) and never
-        //    calls this helper. The two match because a neutral develop sets
-        //    nothing, not because they share a constructor.
-        guard let rawImage = ImageDecoder.developRAWNeutral(at: rawURL) else {
-            throw ExtractorError.cannotLoadRAW(rawURL.lastPathComponent)
-        }
-
-        progress?(0.15, "Loading JPG…")
-        try checkCanceled()
-
-        // 2. JPG → CIImage. CIImage interprets the embedded color space, and
-        //    `orientedLoadOptions` bakes in the EXIF orientation so a portrait
-        //    JPG isn't compared sideways against an upright RAW render
-        //    (CIRAWFilter always applies orientation).
-        guard let jpgImage = CIImage(contentsOf: jpgURL, options: ImageDecoder.orientedLoadOptions) else {
-            throw ExtractorError.cannotLoadJPG(jpgURL.lastPathComponent)
-        }
-
-        // The two files must describe the same frame. If they don't — an
-        // in-camera crop mode, a rotated JPG, or simply the wrong file picked —
-        // the Lanczos step below would silently stretch one onto the other and
-        // produce a garbage cube behind a plausible-looking report. Reject it.
-        let rawSize = rawImage.extent.size
-        let jpgSize = jpgImage.extent.size
-        guard rawSize.width > 0, rawSize.height > 0, jpgSize.width > 0, jpgSize.height > 0 else {
-            throw ExtractorError.geometryMismatch(raw: rawSize, jpg: jpgSize)
-        }
-        let rawAspect = rawSize.width / rawSize.height
-        let jpgAspect = jpgSize.width / jpgSize.height
-        guard abs(rawAspect - jpgAspect) / jpgAspect <= options.aspectTolerance else {
-            throw ExtractorError.geometryMismatch(raw: rawSize, jpg: jpgSize)
-        }
+        // 1 + 2.
+        progress(0.06, "Loading RAW and JPG…")
+        let (rawImage, jpgImage) = try load(pair, options: options)
 
         // Both images get aligned to a common extent, in JPG pixel space,
         // optionally capped at a working resolution (see Options.workingLongEdge).
         // CIImage extents from RAW filters can have a non-zero origin — we
         // normalize everything into a (0,0)-origin output rectangle.
-        let outputSize = workingSize(for: jpgSize, longEdge: options.workingLongEdge)
+        let outputSize = workingSize(for: jpgImage.extent.size, longEdge: options.workingLongEdge)
         let outputRect = CGRect(origin: .zero, size: outputSize)
 
         // Not "Scaling RAW to JPG resolution": step 3 resamples *both* images onto a common working
         // extent capped at `workingLongEdge`, so the JPG is scaled too whenever it exceeds the cap —
         // the common case. The header comment and README were corrected earlier; this string is the
         // copy that actually reaches the user, through DeriveCoordinator into the sheet.
-        progress?(0.25, "Scaling to working resolution…")
+        progress(0.31, "Scaling to working resolution…")
         try checkCanceled()
 
         // 3. Lanczos-scale both renders onto the common working extent, each
@@ -191,7 +277,7 @@ struct RecipeExtractor {
         let rawTranslated = originNormalized(lanczosScale(rawImage, to: outputSize))
         let jpgTranslated = originNormalized(lanczosScale(jpgImage, to: outputSize))
 
-        progress?(0.35, "Computing edge mask…")
+        progress(0.44, "Computing edge mask…")
         try checkCanceled()
 
         // 4. Box-blur the JPG; |jpg − blurred| becomes the edge proxy
@@ -209,57 +295,45 @@ struct RecipeExtractor {
             throw ExtractorError.renderFailed("blurred JPG")
         }
 
-        progress?(0.50, "Aligning…")
+        progress(0.63, "Aligning…")
         try checkCanceled()
 
         // 6. Integer-pixel alignment via brute-force cross-correlation
-        let alignment = computeAlignment(
+        let shift = computeAlignment(
             rawBuf: rawBuf,
             jpgBuf: jpgBuf,
             radius: options.alignmentSearchRadius
         )
 
-        progress?(0.60, "Sampling…")
+        progress(0.75, "Sampling…")
         try checkCanceled()
 
-        // 7. Random-sample then keep smooth regions.
+        // 7 + 8. Random-sample, keep smooth regions, accumulate.
         // The actual loop lives in `runSampleLoop` so the type-checker doesn't
         // have to chew through 100+ lines of arithmetic in one expression.
         let stats = runSampleLoop(
             rawBuf: rawBuf,
             jpgBuf: jpgBuf,
             blurBuf: blurBuf,
-            alignment: alignment,
+            alignment: shift,
             options: options,
             isCancelled: isCancelled
         )
 
         try checkCanceled()
+        return (stats, shift)
+    }
 
-        guard stats.sampleCount > 0 else {
-            throw ExtractorError.zeroSamples
-        }
-        let sampleCount = stats.sampleCount
-        let counts = stats.counts
-        let cubeN = options.cubeSize
-        let cubeCells = cubeN * cubeN * cubeN
-        let dx = alignment.dx
-        let dy = alignment.dy
-
-        progress?(0.80, "Building cube…")
-
-        // 8 + 9. Average the changes + fill empty cells + add them to identity
-        let cube = buildCube(
-            changeSums: stats.changeSums,
-            counts: counts,
-            size: cubeN,
-            iterations: options.smoothingIterations
-        )
-
+    private static func makeReport(
+        stats: SampleStats,
+        pairCount: Int,
+        shift: (dx: Int, dy: Int),
+        cameraInfo: RecipeReport.CameraInfo?
+    ) -> RecipeReport {
         // Coverage: % of cells that received any direct samples
         var directlyFilled = 0
-        for c in counts where c > 0 { directlyFilled += 1 }
-        let coverage = Float(directlyFilled) / Float(cubeCells) * 100
+        for c in stats.counts where c > 0 { directlyFilled += 1 }
+        let coverage = Float(directlyFilled) / Float(stats.counts.count) * 100
 
         // Sharpening ratio: mean high-frequency energy in the JPG over the same
         // in the neutral RAW render. Both sums come from the SAME accepted
@@ -281,9 +355,6 @@ struct RecipeExtractor {
             satRatio = 1
         }
 
-        progress?(0.92, "Reading EXIF…")
-        let cameraInfo = readCameraInfo(from: jpgURL)
-
         // Build tone curve points
         var tonePoints: [RecipeReport.ToneCurvePoint] = []
         let toneBins = stats.toneCounts.count
@@ -297,19 +368,16 @@ struct RecipeExtractor {
             ))
         }
 
-        let report = RecipeReport(
+        return RecipeReport(
             toneCurve: tonePoints,
             saturationRatio: satRatio,
             sharpeningRatio: sharpRatio,
-            sampleCount: sampleCount,
+            pairCount: pairCount,
+            sampleCount: stats.sampleCount,
             cubeCoveragePercent: coverage,
-            alignmentShift: (dx: dx, dy: dy),
+            alignmentShift: shift,
             cameraInfo: cameraInfo
         )
-
-        progress?(1.0, "Done")
-
-        return Result(cube: cube, size: cubeN, report: report)
     }
 
     // MARK: - Sampling
@@ -319,7 +387,7 @@ struct RecipeExtractor {
     /// handle 100+ lines of arithmetic in a single expression).
     ///
     /// Internal, with `runSampleLoop` and `ByteBuffer`, so `RecipeExtractorTests` can fit a cube to
-    /// synthetic pixels: the loop decides what a sampled cell holds, and `derive` needs a real RAW.
+    /// synthetic pixels: the loop decides what a sampled cell holds.
     struct SampleStats {
         /// Per cell, the sum of (JPG − neutral) over its samples.
         var changeSums: [SIMD3<Float>]
@@ -334,6 +402,45 @@ struct RecipeExtractor {
         var toneSumG: [Float]
         var toneSumB: [Float]
         var toneCounts: [Int]
+
+        init(cubeSize: Int) {
+            let cells = cubeSize * cubeSize * cubeSize
+            let toneBins = 16
+            changeSums = [SIMD3<Float>](repeating: .zero, count: cells)
+            counts = [Int32](repeating: 0, count: cells)
+            sampleCount = 0
+            jpgChromaSum = 0
+            rawChromaSum = 0
+            jpgHFEnergy = 0
+            rawHFEnergy = 0
+            toneSumIn = [Float](repeating: 0, count: toneBins)
+            toneSumR = [Float](repeating: 0, count: toneBins)
+            toneSumG = [Float](repeating: 0, count: toneBins)
+            toneSumB = [Float](repeating: 0, count: toneBins)
+            toneCounts = [Int](repeating: 0, count: toneBins)
+        }
+
+        /// Pool another pair's samples with these. Every sample counts once, whichever pair it came
+        /// from; giving each pair an equal say in a cell instead was simulated and gained too little
+        /// to be worth it (B32 in `docs/CODE_REVIEW.md`).
+        mutating func add(_ other: SampleStats) {
+            for i in counts.indices where other.counts[i] > 0 {
+                changeSums[i] += other.changeSums[i]
+                counts[i] += other.counts[i]
+            }
+            sampleCount += other.sampleCount
+            jpgChromaSum += other.jpgChromaSum
+            rawChromaSum += other.rawChromaSum
+            jpgHFEnergy += other.jpgHFEnergy
+            rawHFEnergy += other.rawHFEnergy
+            for bin in toneCounts.indices {
+                toneSumIn[bin] += other.toneSumIn[bin]
+                toneSumR[bin] += other.toneSumR[bin]
+                toneSumG[bin] += other.toneSumG[bin]
+                toneSumB[bin] += other.toneSumB[bin]
+                toneCounts[bin] += other.toneCounts[bin]
+            }
+        }
     }
 
     static func runSampleLoop(
@@ -344,24 +451,7 @@ struct RecipeExtractor {
         options: Options,
         isCancelled: (() -> Bool)?
     ) -> SampleStats {
-        let cubeN = options.cubeSize
-        let cubeCells = cubeN * cubeN * cubeN
-        let toneBins = 16
-
-        var stats = SampleStats(
-            changeSums:  [SIMD3<Float>](repeating: .zero, count: cubeCells),
-            counts:      [Int32](repeating: 0, count: cubeCells),
-            sampleCount: 0,
-            jpgChromaSum: 0,
-            rawChromaSum: 0,
-            jpgHFEnergy: 0,
-            rawHFEnergy: 0,
-            toneSumIn:   [Float](repeating: 0, count: toneBins),
-            toneSumR:    [Float](repeating: 0, count: toneBins),
-            toneSumG:    [Float](repeating: 0, count: toneBins),
-            toneSumB:    [Float](repeating: 0, count: toneBins),
-            toneCounts:  [Int](repeating: 0, count: toneBins)
-        )
+        var stats = SampleStats(cubeSize: options.cubeSize)
 
         let width = rawBuf.width
         let height = rawBuf.height
@@ -390,8 +480,8 @@ struct RecipeExtractor {
                         xMin: xMin, xMax: xMax,
                         yMin: yMin, yMax: yMax,
                         dx: dx, dy: dy,
-                        cubeN: cubeN,
-                        toneBins: toneBins,
+                        cubeN: options.cubeSize,
+                        toneBins: stats.toneCounts.count,
                         options: options,
                         isCancelled: isCancelled,
                         stats: &stats

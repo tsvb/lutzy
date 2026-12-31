@@ -237,6 +237,86 @@ enum Fixtures {
         return (raw, jpg)
     }
 
+    /// Write a DNG that `CIRAWFilter` develops: 16-bit linear RGB, already demosaiced, one strip, and
+    /// only the tags it needs. `pixel` gives linear camera RGB in 0…1 at (x, y), y down.
+    ///
+    /// Not a stand-in for a camera's file — there is no Bayer mosaic, noise or lens profile — but it
+    /// goes through the same decode, so derive can run end to end without a RAW in the repo.
+    @discardableResult
+    static func writeDNG(
+        width: Int, height: Int, named name: String, in directory: URL,
+        pixel: (_ x: Int, _ y: Int) -> SIMD3<Double>
+    ) throws -> URL {
+        func le<T: FixedWidthInteger>(_ value: T) -> [UInt8] {
+            withUnsafeBytes(of: value.littleEndian, Array.init)
+        }
+        func short(_ values: UInt16...) -> (type: UInt16, count: Int, bytes: [UInt8]) {
+            (3, values.count, values.flatMap(le))
+        }
+        func long(_ values: UInt32...) -> (type: UInt16, count: Int, bytes: [UInt8]) {
+            (4, values.count, values.flatMap(le))
+        }
+        func byte(_ values: UInt8...) -> (type: UInt16, count: Int, bytes: [UInt8]) {
+            (1, values.count, values)
+        }
+        func ascii(_ text: String) -> (type: UInt16, count: Int, bytes: [UInt8]) {
+            (2, text.utf8.count + 1, Array(text.utf8) + [0])
+        }
+        // XYZ → linear sRGB, so the camera's native space is linear sRGB.
+        let matrix = [3.2404542, -1.5371385, -0.4985314, -0.9692660, 1.8760108, 0.0415560,
+                      0.0556434, -0.2040259, 1.0572252]
+            .flatMap { le(Int32(($0 * 10_000).rounded())) + le(Int32(10_000)) }
+
+        let pixelBytes = width * height * 6
+        let stripOffsets: UInt16 = 273
+        // In tag order, as TIFF requires.
+        let entries: [(tag: UInt16, value: (type: UInt16, count: Int, bytes: [UInt8]))] = [
+            (254, long(0)), (256, long(UInt32(width))), (257, long(UInt32(height))),
+            (258, short(16, 16, 16)), (259, short(1)),
+            (262, short(34892)),                         // LinearRaw
+            (271, ascii("LUTzy")), (272, ascii("Synthetic")),
+            (stripOffsets, long(0)), (274, short(1)), (277, short(3)),
+            (278, long(UInt32(height))), (279, long(UInt32(pixelBytes))), (284, short(1)),
+            (50706, byte(1, 4, 0, 0)), (50707, byte(1, 1, 0, 0)), (50708, ascii("LUTzy Synthetic")),
+            (50717, long(65535, 65535, 65535)),          // WhiteLevel
+            (50721, (type: 10, count: 9, bytes: matrix)),  // ColorMatrix1
+            (50728, (type: 5, count: 3, bytes: (0..<3).flatMap { _ in le(UInt32(1)) + le(UInt32(1)) })),
+            (50778, short(21)),                          // D65
+        ]
+
+        // Values over four bytes go after the directory; each is padded to an even length.
+        let dataStart = 8 + 2 + entries.count * 12 + 4
+        var data: [UInt8] = []
+        let pixelStart = dataStart + entries.reduce(0) {
+            $0 + ($1.value.bytes.count > 4 ? ($1.value.bytes.count + 1) / 2 * 2 : 0)
+        }
+        var directoryBytes = le(UInt16(entries.count))
+        for (tag, value) in entries {
+            directoryBytes += le(tag) + le(value.type) + le(UInt32(value.count))
+            if tag == stripOffsets {
+                directoryBytes += le(UInt32(pixelStart))
+            } else if value.bytes.count <= 4 {
+                directoryBytes += value.bytes + [UInt8](repeating: 0, count: 4 - value.bytes.count)
+            } else {
+                directoryBytes += le(UInt32(dataStart + data.count))
+                data += value.bytes + (value.bytes.count.isMultiple(of: 2) ? [] : [0])
+            }
+        }
+        var file = Data([0x49, 0x49, 42, 0] + le(UInt32(8)) + directoryBytes + [0, 0, 0, 0] + data)
+        file.reserveCapacity(pixelStart + pixelBytes)
+        for y in 0..<height {
+            for x in 0..<width {
+                let color = pixel(x, y)
+                for channel in 0..<3 {
+                    file.append(contentsOf: le(UInt16((min(max(color[channel], 0), 1) * 65535).rounded())))
+                }
+            }
+        }
+        let url = directory.appendingPathComponent(name)
+        try file.write(to: url)
+        return url
+    }
+
     /// Dimensions ImageIO reports for a file on disk.
     static func storedSize(of url: URL) -> CGSize? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),

@@ -894,9 +894,21 @@ on photos it was not fit to. Mean ΔE2000; the ungraded photos are 3.1 from the 
 | five photos, judged on the others | 4.5 | 1.1 |
 
 **Not measured on a real RAW + JPG pair:** there was none on the machine this was fixed on, so
-`DeriveInvarianceTests` skipped. The app derives from one pair, so the five-photo row is what
-accepting several would buy, not something it does. `RecipeExtractorTests` fits cubes to synthetic
-pixels, which needs no RAW and runs on CI. LUTs saved before this keep the old fill; re-derive them.
+`DeriveInvarianceTests` skipped. `RecipeExtractorTests` fits cubes to synthetic pixels, which needs no
+RAW and runs on CI. LUTs saved before this keep the old fill; re-derive them.
+
+**Several pairs.** When this was fixed the app derived from one pair, so the five-photo row was out of
+reach. It now takes any number, and pools their samples. The same setup, on photos the LUT was not fit
+to (mean of 14 random picks; 16 for one pair):
+
+| pairs | 1 | 2 | 3 | 5 | 8 |
+|---|---|---|---|---|---|
+| mean ΔE2000 | 2.06 | 1.63 | 1.38 | 1.05 | 0.92 |
+
+Counting each pair once per cell, instead of pooling, gave 1.07 at five pairs. With an invented
+wobble in each photo's exposure and white balance it gave 2.46 against pooling's 2.60 — a small gain
+on a made-up spread, so pooling, which is less code, stayed. Worth measuring again on real pairs.
+Nothing checks that the pairs share a look: one shot with another picture profile averages in silently.
 
 ---
 
@@ -920,14 +932,13 @@ Worth knowing before leaning on the suite:
 - **The panels themselves are untested**, and can't be — `NSOpenPanel`/`NSSavePanel` need a UI session.
   Everything behind them now is tested; what is not covered is that the wrapper passes the panel's URL
   to the core, which is a two-line body in each case.
-- **`RecipeExtractor.derive` end-to-end is tested only where a RAW exists.** Phase 2 Step 9 added
-  `DeriveInvarianceTests`, which runs a real derive on the `realworldtest` (DNG, in-camera JPG) pair
+- **`RecipeExtractor.derive` meets a real camera's files only where a RAW exists.** Phase 2 Step 9
+  added `DeriveInvarianceTests`, which runs a real derive on the `realworldtest` (DNG, in-camera JPG) pair
   and checks the cube lands the same way through the new pipeline as it does over
-  `developRAWNeutral`. **It skips on CI**, which has no DNG — read the green tick there as saying
-  nothing about derive. The pure pieces (`buildCube`, `workingSize`, the error messages) are covered
-  everywhere, and since B32 so is what the sample loop puts in the cube, on synthetic pixels;
-  alignment and the edge mask are covered locally only. A small synthetic DNG remains
-  the only way to close that, and is still not worth the effort of generating one.
+  `developRAWNeutral`. **It skips on CI**, which has no DNG. This entry used to say a synthetic DNG was
+  not worth generating; `Fixtures.writeDNG` is about 70 lines, and `DeriveEndToEndTests` uses it to run
+  the whole of derive everywhere, against a look that is known exactly. What it cannot stand in for is
+  a camera: no mosaic, no noise, no lens profile, and a pair that is always perfectly aligned.
 - **No SwiftUI view tests.** Views are exercised only insofar as the view model is.
 - **The `CIRAWFilter` half of `RAWDevelopSettings` only runs where a RAW exists.** Several tests build
   a real filter from `Fixtures.localRAWURL` — the untracked `realworldtest/` DNG — and `XCTSkip` when
